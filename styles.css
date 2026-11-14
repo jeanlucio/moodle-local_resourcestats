@@ -22,6 +22,8 @@
  * @license    https://www.gnu.org/copyleft/gpl.html GNU GPL v3 or later
  */
 
+/* The badges are also injected into the course page, which has no .path-local-resourcestats on its body, so
+   the rules below that style them are anchored on plugin-prefixed classes instead of a path class. */
 .local_resourcestats-tags {
     gap: 0.25rem;
 }

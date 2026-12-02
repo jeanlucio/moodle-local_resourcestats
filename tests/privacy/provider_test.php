@@ -441,6 +441,85 @@ final class provider_test extends provider_testcase {
     }
 
     /**
+     * delete_data_for_user must leave alone an approved module the student never opened,
+     * and must not touch the view counters of any aggregate it updates.
+     */
+    public function test_delete_data_for_user_only_touches_modules_the_student_viewed(): void {
+        global $DB;
+        $generator = $this->getDataGenerator();
+        $student = $generator->create_user();
+        $other = $generator->create_user();
+
+        $page2 = $generator->create_module('page', ['course' => $this->course->id]);
+        $cm2 = get_coursemodule_from_instance('page', $page2->id, $this->course->id, false, MUST_EXIST);
+
+        $this->insert_user_view($student->id, 4);
+        $this->insert_aggregate(9, 2, $student->id);
+        $DB->insert_record('local_resourcestats_user_views', (object) [
+            'cmid' => $cm2->id, 'userid' => $other->id, 'viewcount' => 5,
+            'firstviewtime' => time(), 'lastviewtime' => time(),
+        ]);
+        $DB->insert_record('local_resourcestats_views', (object) [
+            'cmid' => $cm2->id, 'totalviews' => 5, 'uniqueviews' => 1,
+            'lastuserid' => $other->id, 'lastviewtime' => time(),
+            'deletedviews' => 0, 'deletedcount' => 0,
+        ]);
+
+        $approvedlist = new approved_contextlist($student, 'local_resourcestats', [
+            \context_module::instance($this->cm->id)->id,
+            \context_module::instance($cm2->id)->id,
+        ]);
+        provider::delete_data_for_user($approvedlist);
+
+        $aggregate1 = $DB->get_record('local_resourcestats_views', ['cmid' => $this->cm->id]);
+        $this->assertEquals(9, (int) $aggregate1->totalviews);
+        $this->assertEquals(2, (int) $aggregate1->uniqueviews);
+        $this->assertEquals(4, (int) $aggregate1->deletedviews);
+        $this->assertEquals(1, (int) $aggregate1->deletedcount);
+
+        $aggregate2 = $DB->get_record('local_resourcestats_views', ['cmid' => $cm2->id]);
+        $this->assertEquals(0, (int) $aggregate2->deletedviews);
+        $this->assertEquals(0, (int) $aggregate2->deletedcount);
+    }
+
+    /**
+     * delete_data_for_user must not issue roughly one query per module the student viewed.
+     */
+    public function test_delete_data_for_user_does_not_scale_with_context_count(): void {
+        global $DB;
+        $generator = $this->getDataGenerator();
+
+        $measure = function (int $modulecount) use ($DB, $generator): int {
+            $student = $generator->create_user();
+            for ($i = 0; $i < $modulecount; $i++) {
+                $page = $generator->create_module('page', ['course' => $this->course->id]);
+                $cm = get_coursemodule_from_instance('page', $page->id, $this->course->id, false, MUST_EXIST);
+                $DB->insert_record('local_resourcestats_user_views', (object) [
+                    'cmid' => $cm->id, 'userid' => $student->id, 'viewcount' => 2,
+                    'firstviewtime' => time(), 'lastviewtime' => time(),
+                ]);
+                $DB->insert_record('local_resourcestats_views', (object) [
+                    'cmid' => $cm->id, 'totalviews' => 2, 'uniqueviews' => 1,
+                    'lastuserid' => $student->id, 'lastviewtime' => time(),
+                    'deletedviews' => 0, 'deletedcount' => 0,
+                ]);
+            }
+            $contextlist = provider::get_contexts_for_userid($student->id);
+            $approvedlist = new approved_contextlist($student, 'local_resourcestats', $contextlist->get_contextids());
+
+            $before = $DB->perf_get_queries();
+            provider::delete_data_for_user($approvedlist);
+            return $DB->perf_get_queries() - $before;
+        };
+
+        $querieswithone = $measure(1);
+        $querieswithmany = $measure(20);
+
+        // 19 extra modules must not add anywhere near 19 extra queries.
+        $this->assertLessThan(10, $querieswithmany - $querieswithone);
+    }
+
+    /**
      * Returns every display preference the plugin defines, read from the constants rather
      * than hardcoded: a preference added later without a privacy declaration then fails the
      * tests below instead of silently going undeclared.

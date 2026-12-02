@@ -348,4 +348,80 @@ final class observer_test extends advanced_testcase {
         $this->assertFalse($DB->record_exists('local_resourcestats_user_views', ['cmid' => 999999]));
         $this->assertFalse($DB->record_exists('local_resourcestats_views', ['cmid' => 999999]));
     }
+
+    /**
+     * Calls the observer's private insert_if_absent() helper.
+     *
+     * Two concurrent first views cannot be reproduced in a single PHPUnit process, so the
+     * request that loses the race is reproduced directly: its insert runs after the other
+     * request's row already exists.
+     *
+     * @param string    $table      Table name without prefix.
+     * @param \stdClass $record     Row to insert.
+     * @param array     $conditions The row's unique key.
+     * @return bool
+     */
+    private function insert_if_absent(string $table, \stdClass $record, array $conditions): bool {
+        $method = new \ReflectionMethod(observer::class, 'insert_if_absent');
+        return $method->invoke(null, $table, $record, $conditions);
+    }
+
+    /**
+     * The request that loses the first-view race on the aggregate's unique cmid key must
+     * be told so, not thrown out, so it can increment the row the other request created.
+     */
+    public function test_losing_the_aggregate_insert_race_is_reported(): void {
+        global $DB;
+        $this->view_module($this->student);
+
+        $record = (object) [
+            'cmid' => $this->cm->id, 'totalviews' => 1, 'uniqueviews' => 1,
+            'lastuserid' => $this->student->id, 'lastviewtime' => time(),
+        ];
+        $this->assertFalse($this->insert_if_absent('local_resourcestats_views', $record, ['cmid' => $this->cm->id]));
+        $this->assertEquals(1, $DB->count_records('local_resourcestats_views', ['cmid' => $this->cm->id]));
+    }
+
+    /**
+     * The same applies to the student's own row (cmid, userid), e.g. on a double click.
+     */
+    public function test_losing_the_student_row_insert_race_is_reported(): void {
+        $this->view_module($this->student);
+
+        $conditions = ['cmid' => $this->cm->id, 'userid' => $this->student->id];
+        $record = (object) ($conditions + ['viewcount' => 1, 'firstviewtime' => time(), 'lastviewtime' => time()]);
+        $this->assertFalse($this->insert_if_absent('local_resourcestats_user_views', $record, $conditions));
+    }
+
+    /**
+     * A write failure that is not a lost race must still surface.
+     */
+    public function test_insert_failure_other_than_a_lost_race_is_rethrown(): void {
+        // No cmid at all: the NOT NULL column rejects the row, and no row has the key.
+        $record = (object) ['totalviews' => 1, 'uniqueviews' => 1];
+
+        $this->expectException(\dml_write_exception::class);
+        $this->insert_if_absent('local_resourcestats_views', $record, ['cmid' => 999999]);
+    }
+
+    /**
+     * When the aggregate row is missing but the student already has their own row, the
+     * view is a repeat: the aggregate is created without counting a new unique student.
+     */
+    public function test_repeat_view_without_aggregate_is_not_counted_as_unique(): void {
+        global $DB;
+        $this->view_module($this->student);
+        $DB->delete_records('local_resourcestats_views', ['cmid' => $this->cm->id]);
+
+        $this->view_module($this->student);
+
+        $aggregate = $DB->get_record('local_resourcestats_views', ['cmid' => $this->cm->id]);
+        $this->assertEquals(1, (int) $aggregate->totalviews);
+        $this->assertEquals(0, (int) $aggregate->uniqueviews);
+        $userrecord = $DB->get_record(
+            'local_resourcestats_user_views',
+            ['cmid' => $this->cm->id, 'userid' => $this->student->id]
+        );
+        $this->assertEquals(2, (int) $userrecord->viewcount);
+    }
 }

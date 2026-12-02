@@ -274,29 +274,30 @@ class provider implements
         [$insql, $inparams] = $DB->get_in_or_equal($cmids, SQL_PARAMS_NAMED, 'cm');
         $params = array_merge(['userid' => $userid], $inparams);
 
-        $userrecords = $DB->get_records_select(
-            'local_resourcestats_user_views',
-            "userid = :userid AND cmid $insql",
-            $params
-        );
-
-        if (!empty($userrecords)) {
-            $matchedcmids = array_unique(array_column($userrecords, 'cmid'));
-            [$matchedinsql, $matchedinparams] = $DB->get_in_or_equal($matchedcmids, SQL_PARAMS_NAMED, 'ag');
-
-            $aggregatesbycmid = [];
-            foreach ($DB->get_records_select('local_resourcestats_views', "cmid $matchedinsql", $matchedinparams) as $agg) {
-                $aggregatesbycmid[$agg->cmid] = $agg;
-            }
-
-            foreach ($userrecords as $userrecord) {
-                $aggregate = $aggregatesbycmid[$userrecord->cmid] ?? null;
-                if ($aggregate) {
-                    $aggregate->deletedviews += (int)$userrecord->viewcount;
-                    $aggregate->deletedcount += 1;
-                    $DB->update_record('local_resourcestats_views', $aggregate);
-                }
-            }
+        if ($DB->record_exists_select('local_resourcestats_user_views', "userid = :userid AND cmid $insql", $params)) {
+            // One statement moves each module's viewcount into its aggregate. Only the
+            // deleted* columns are written: an update_record() of the whole aggregate would
+            // also write back totalviews/uniqueviews as read earlier, discarding any view
+            // the observer counted in between.
+            [$updinsql, $updinparams] = $DB->get_in_or_equal($cmids, SQL_PARAMS_NAMED, 'upd');
+            $DB->execute(
+                "UPDATE {local_resourcestats_views}
+                    SET deletedviews = deletedviews + (
+                            SELECT uv.viewcount
+                              FROM {local_resourcestats_user_views} uv
+                             WHERE uv.cmid = {local_resourcestats_views}.cmid
+                               AND uv.userid = :userid1
+                        ),
+                        deletedcount = deletedcount + 1
+                  WHERE cmid $updinsql
+                    AND EXISTS (
+                            SELECT 'x'
+                              FROM {local_resourcestats_user_views} uv
+                             WHERE uv.cmid = {local_resourcestats_views}.cmid
+                               AND uv.userid = :userid2
+                        )",
+                array_merge(['userid1' => $userid, 'userid2' => $userid], $updinparams)
+            );
 
             $DB->delete_records_select(
                 'local_resourcestats_user_views',
@@ -345,12 +346,14 @@ class provider implements
         );
 
         if (!empty($viewcounts)) {
-            $aggregate = $DB->get_record('local_resourcestats_views', ['cmid' => $cmid]);
-            if ($aggregate) {
-                $aggregate->deletedviews += (int)array_sum($viewcounts);
-                $aggregate->deletedcount += count($viewcounts);
-                $DB->update_record('local_resourcestats_views', $aggregate);
-            }
+            // Only the deleted* columns are written, for the reason given in delete_data_for_user().
+            $DB->execute(
+                "UPDATE {local_resourcestats_views}
+                    SET deletedviews = deletedviews + :deletedviews,
+                        deletedcount = deletedcount + :deletedcount
+                  WHERE cmid = :cmid",
+                ['deletedviews' => (int)array_sum($viewcounts), 'deletedcount' => count($viewcounts), 'cmid' => $cmid]
+            );
             $DB->delete_records_select('local_resourcestats_user_views', $where, $params);
         }
 

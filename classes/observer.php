@@ -64,41 +64,122 @@ class observer {
             return;
         }
 
-        $userviewrecord = $DB->get_record('local_resourcestats_user_views', ['cmid' => $cmid, 'userid' => $userid]);
-        $isunique = ($userviewrecord === false);
+        $isunique = self::record_student_view($cmid, $userid, $time);
+        self::record_module_view($cmid, $userid, $time, $isunique);
+    }
 
-        if ($isunique) {
-            $newuserrecord = new stdClass();
-            $newuserrecord->cmid = $cmid;
-            $newuserrecord->userid = $userid;
-            $newuserrecord->viewcount = 1;
-            $newuserrecord->firstviewtime = $time;
-            $newuserrecord->lastviewtime = $time;
-            $DB->insert_record('local_resourcestats_user_views', $newuserrecord);
-        } else {
-            $userviewrecord->viewcount++;
-            $userviewrecord->lastviewtime = $time;
-            $DB->update_record('local_resourcestats_user_views', $userviewrecord);
+    /**
+     * Counts one view in the student's own row and reports whether it was their first.
+     *
+     * The first view is decided by whoever wins the insert, not by the existence check
+     * before it: two requests from the same student (a double click) can both find no row,
+     * and only one of them may count as the student's first view.
+     *
+     * @param int $cmid   Course module ID.
+     * @param int $userid Student user ID.
+     * @param int $time   Time of the view.
+     * @return bool True when this call created the student's row.
+     * @throws \dml_exception
+     */
+    private static function record_student_view(int $cmid, int $userid, int $time): bool {
+        global $DB;
+
+        $conditions = ['cmid' => $cmid, 'userid' => $userid];
+        if (!$DB->record_exists('local_resourcestats_user_views', $conditions)) {
+            $record = (object) [
+                'cmid'          => $cmid,
+                'userid'        => $userid,
+                'viewcount'     => 1,
+                'firstviewtime' => $time,
+                'lastviewtime'  => $time,
+            ];
+            if (self::insert_if_absent('local_resourcestats_user_views', $record, $conditions)) {
+                return true;
+            }
         }
 
-        $record = $DB->get_record('local_resourcestats_views', ['cmid' => $cmid]);
+        // Incremented in SQL rather than read, changed in PHP and saved with update_record():
+        // concurrent views would otherwise read the same value and one of them would be lost.
+        // The DML API has no atomic increment, hence execute(), as core does in
+        // \core_question\versions::increment_next_version().
+        $DB->execute(
+            "UPDATE {local_resourcestats_user_views}
+                SET viewcount = viewcount + 1,
+                    lastviewtime = :time
+              WHERE cmid = :cmid
+                AND userid = :userid",
+            ['time' => $time, 'cmid' => $cmid, 'userid' => $userid]
+        );
 
-        if ($record) {
-            $record->totalviews++;
-            if ($isunique) {
-                $record->uniqueviews++;
+        return false;
+    }
+
+    /**
+     * Counts one view in the module's aggregate row.
+     *
+     * @param int  $cmid     Course module ID.
+     * @param int  $userid   Student user ID.
+     * @param int  $time     Time of the view.
+     * @param bool $isunique Whether this was the student's first view of the module.
+     * @throws \dml_exception
+     */
+    private static function record_module_view(int $cmid, int $userid, int $time, bool $isunique): void {
+        global $DB;
+
+        $conditions = ['cmid' => $cmid];
+        if (!$DB->record_exists('local_resourcestats_views', $conditions)) {
+            $record = (object) [
+                'cmid'         => $cmid,
+                'totalviews'   => 1,
+                'uniqueviews'  => (int) $isunique,
+                'lastuserid'   => $userid,
+                'lastviewtime' => $time,
+            ];
+            if (self::insert_if_absent('local_resourcestats_views', $record, $conditions)) {
+                return;
             }
-            $record->lastuserid = $userid;
-            $record->lastviewtime = $time;
-            $DB->update_record('local_resourcestats_views', $record);
-        } else {
-            $newrecord = new stdClass();
-            $newrecord->cmid = $cmid;
-            $newrecord->totalviews = 1;
-            $newrecord->uniqueviews = 1;
-            $newrecord->lastuserid = $userid;
-            $newrecord->lastviewtime = $time;
-            $DB->insert_record('local_resourcestats_views', $newrecord);
+        }
+
+        // Atomic increment, for the same reason as in record_student_view().
+        $DB->execute(
+            "UPDATE {local_resourcestats_views}
+                SET totalviews = totalviews + 1,
+                    uniqueviews = uniqueviews + :uniqueincrement,
+                    lastuserid = :userid,
+                    lastviewtime = :time
+              WHERE cmid = :cmid",
+            ['uniqueincrement' => (int) $isunique, 'userid' => $userid, 'time' => $time, 'cmid' => $cmid]
+        );
+    }
+
+    /**
+     * Inserts a row unless a concurrent request has already inserted the same unique key.
+     *
+     * Two first views of the same module can both pass the existence check before either
+     * inserts; the second insert then violates the table's unique key. That case is reported
+     * as false so the caller can fall back to incrementing the row the other request created.
+     * On PostgreSQL the failed statement does not abort an enclosing transaction: the driver
+     * rolls back to its own savepoint on error (MDL-35506).
+     *
+     * @param string   $table      Table name without prefix.
+     * @param stdClass $record     Row to insert.
+     * @param array    $conditions The unique key of the row, used to tell a lost race apart
+     *                             from any other write failure.
+     * @return bool True when this call inserted the row, false when the key was already taken.
+     * @throws \dml_write_exception When the insert fails for any other reason.
+     * @throws \dml_exception
+     */
+    private static function insert_if_absent(string $table, stdClass $record, array $conditions): bool {
+        global $DB;
+
+        try {
+            $DB->insert_record($table, $record, false);
+            return true;
+        } catch (\dml_write_exception $e) {
+            if ($DB->record_exists($table, $conditions)) {
+                return false;
+            }
+            throw $e;
         }
     }
 

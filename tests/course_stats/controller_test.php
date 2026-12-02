@@ -78,6 +78,55 @@ final class controller_test extends advanced_testcase {
     }
 
     /**
+     * Inserts one student's row into local_resourcestats_user_views.
+     *
+     * @param int $cmid      Course module ID.
+     * @param int $userid    Student user ID.
+     * @param int $viewcount Number of accesses.
+     */
+    private function insert_user_view(int $cmid, int $userid, int $viewcount = 1): void {
+        global $DB;
+        $DB->insert_record('local_resourcestats_user_views', (object) [
+            'cmid'          => $cmid,
+            'userid'        => $userid,
+            'viewcount'     => $viewcount,
+            'firstviewtime' => time(),
+            'lastviewtime'  => time(),
+        ]);
+    }
+
+    /**
+     * An activity's engagement counts only the students enrolled now, while the unique
+     * column keeps the historical aggregate: a student who unenrolled and one erased via
+     * GDPR still count as unique viewers, but not towards the percentage of enrolled
+     * students who opened the activity.
+     */
+    public function test_engagement_ignores_viewers_no_longer_enrolled(): void {
+        $gen = $this->getDataGenerator();
+        $enrolled = $gen->create_user();
+        $leaver = $gen->create_user();
+        $promoted = $gen->create_user();
+        $gen->enrol_user($enrolled->id, $this->course->id, 'student');
+        $gen->enrol_user($promoted->id, $this->course->id, 'editingteacher');
+
+        $page = $gen->create_module('page', ['course' => $this->course->id]);
+        $cm = get_coursemodule_from_instance('page', $page->id, $this->course->id, false, MUST_EXIST);
+        // Four unique viewers in the aggregate: the enrolled student, one who has left the
+        // course (row kept), one who viewed as a student and is now a teacher, and one
+        // erased via GDPR (row deleted, still in the aggregate).
+        $this->insert_view_aggregate($cm->id, 8, 4);
+        $this->insert_user_view($cm->id, $enrolled->id, 2);
+        $this->insert_user_view($cm->id, $leaver->id, 2);
+        $this->insert_user_view($cm->id, $promoted->id, 2);
+
+        $row = $this->get_context()['activities'][0];
+
+        $this->assertEquals(4, $row['uniqueviews']);
+        // 1 enrolled student, who opened it: 100%, not 400%.
+        $this->assertEquals(100, $row['engagementpct']);
+    }
+
+    /**
      * Returns the template context from a fresh controller instance.
      *
      * @param string $sort Sort column (default 'activityname').
@@ -130,6 +179,7 @@ final class controller_test extends advanced_testcase {
         $page = $gen->create_module('page', ['course' => $this->course->id, 'name' => 'Lesson']);
         $cm = get_coursemodule_from_instance('page', $page->id, $this->course->id, false, MUST_EXIST);
         $this->insert_view_aggregate($cm->id, 5, 1);
+        $this->insert_user_view($cm->id, $s1->id, 5);
 
         $ctx = $this->get_context();
         $row = $ctx['activities'][0];
@@ -328,10 +378,12 @@ final class controller_test extends advanced_testcase {
 
         $group1 = $generator->create_group(['courseid' => $course->id]);
         $group2 = $generator->create_group(['courseid' => $course->id]);
+        $studentids = [];
         foreach ([$group1, $group2, $group2] as $group) {
             $student = $generator->create_user();
             $generator->enrol_user($student->id, $course->id, 'student');
             groups_add_member($group, $student);
+            $studentids[] = $student->id;
         }
 
         $restrictedroleid = $generator->create_role(['shortname' => 'grouprestrictedteacher']);
@@ -353,6 +405,9 @@ final class controller_test extends advanced_testcase {
             'lastuserid' => null, 'lastviewtime' => time(),
             'deletedviews' => 0, 'deletedcount' => 0,
         ]);
+        foreach ($studentids as $studentid) {
+            $this->insert_user_view($cm->id, $studentid);
+        }
 
         return [$course, $context, $teacher];
     }

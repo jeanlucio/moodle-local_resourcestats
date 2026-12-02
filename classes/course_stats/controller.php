@@ -170,8 +170,9 @@ class controller {
 
     /**
      * Returns per-activity stat rows: cmid, modtype, totalviews, uniqueviews, lastviewtime,
-     * _denominator (the engagement-percentage denominator to use for that row) and
-     * _coursewide (whether the row covers every student of the course).
+     * _denominator and _engagementviewers (the engagement percentage's denominator and
+     * numerator for that row) and _coursewide (whether the row covers every student of the
+     * course).
      *
      * Each activity's own effective group mode is checked independently
      * (group_visibility::get_activity_group_restriction()) rather than deciding once for
@@ -187,7 +188,11 @@ class controller {
      * decremented). Its denominator is every student of the course, not the course-level
      * visible subset: a course in separate groups that does not force its group mode can hold
      * an activity set to "No groups", whose aggregate counts students of every group, and
-     * dividing that by the caller's own group alone could exceed 100%.
+     * dividing that by the caller's own group alone could exceed 100%. Its numerator is not the
+     * aggregate's uniqueviews either: that count never decreases, so it still includes students
+     * who have since left the course or been erased. The engagement numerator counts only the
+     * currently enrolled students with a row of their own, while the displayed unique count
+     * keeps the historical aggregate.
      *
      * An activity restricted to specific groups recomputes from
      * local_resourcestats_user_views instead, scoped to the caller's own group members for
@@ -226,16 +231,32 @@ class controller {
 
         if (!empty($unrestrictedcmids)) {
             [$insql, $inparams] = $DB->get_in_or_equal($unrestrictedcmids, SQL_PARAMS_NAMED, 'cm');
+            [$viewerinsql, $viewerinparams] = $DB->get_in_or_equal($unrestrictedcmids, SQL_PARAMS_NAMED, 'vcm');
+            // Same population as get_all_students(): every enrolment, active or not, minus the
+            // manageactivities holders.
+            [$enrolledsql, $enrolledparams] = get_enrolled_sql($this->context);
+            [$privilegedsql, $privilegedparams] = get_enrolled_sql($this->context, 'moodle/course:manageactivities');
             $sql = "SELECT cm.id AS cmid, m.name AS modtype,
                            COALESCE(v.totalviews, 0) AS totalviews,
                            COALESCE(v.uniqueviews, 0) AS uniqueviews,
-                           v.lastviewtime
+                           v.lastviewtime,
+                           COALESCE(ev.viewers, 0) AS enrolledviewers
                       FROM {course_modules} cm
                       JOIN {modules} m ON m.id = cm.module
                  LEFT JOIN {local_resourcestats_views} v ON v.cmid = cm.id
+                 LEFT JOIN (
+                               SELECT uv.cmid, COUNT(1) AS viewers
+                                 FROM {local_resourcestats_user_views} uv
+                                 JOIN ($enrolledsql) eu ON eu.id = uv.userid
+                                WHERE uv.cmid $viewerinsql
+                                  AND uv.userid NOT IN ($privilegedsql)
+                             GROUP BY uv.cmid
+                           ) ev ON ev.cmid = cm.id
                      WHERE cm.id $insql";
-            foreach ($DB->get_records_sql($sql, $inparams) as $row) {
+            $params = array_merge($inparams, $viewerinparams, $enrolledparams, $privilegedparams);
+            foreach ($DB->get_records_sql($sql, $params) as $row) {
                 $row->_denominator = count($allstudents);
+                $row->_engagementviewers = (int)$row->enrolledviewers;
                 $row->_coursewide = true;
                 $rowsbycmid[$row->cmid] = $row;
             }
@@ -261,6 +282,7 @@ class controller {
                          WHERE cm.id $insql";
                 foreach ($DB->get_records_sql($sql, $inparams) as $row) {
                     $row->_denominator = 0;
+                    $row->_engagementviewers = 0;
                     $row->_coursewide = false;
                     $rowsbycmid[$row->cmid] = $row;
                 }
@@ -283,6 +305,9 @@ class controller {
                   GROUP BY cm.id, m.name";
             foreach ($DB->get_records_sql($sql, $params) as $row) {
                 $row->_denominator = $bucketdenominator;
+                // Group members are enrolled by construction, and an erased student's row is
+                // gone, so the displayed unique count already is the enrolled one here.
+                $row->_engagementviewers = (int)$row->uniqueviews;
                 $row->_coursewide = false;
                 $rowsbycmid[$row->cmid] = $row;
             }
@@ -433,7 +458,7 @@ class controller {
         foreach ($rows as $row) {
             $cm            = $modinfo->get_cm($row->cmid);
             $denominator   = $row->_denominator;
-            $engagementpct = $denominator > 0 ? round($row->uniqueviews / $denominator * 100) : 0;
+            $engagementpct = $denominator > 0 ? round($row->_engagementviewers / $denominator * 100) : 0;
             $detailurl     = new moodle_url('/local/resourcestats/view_stats.php', ['id' => $row->cmid]);
             $sectionnum    = $cm->sectionnum;
             $sectionname   = $sectionnames[$sectionnum] ?? get_string('section') . ' ' . $sectionnum;

@@ -514,4 +514,92 @@ final class insights_test extends advanced_testcase {
         $this->assertNotContains('No completion here', $names);
         $this->assertNotContains('Also no completion', $names);
     }
+
+    /**
+     * Returns the activity rows used by the threshold tests: one at 5% engagement and one
+     * at 5% completion (1 of 20), with nobody's completion at zero.
+     *
+     * @return array[]
+     */
+    private function make_threshold_rows(): array {
+        return [
+            $this->make_row(1, 'Rarely opened', 1, 5, [], 20),
+            $this->make_row(2, 'Rarely completed', 20, 100, [
+                'hascompletion' => true,
+                'completed'     => 1,
+                'trackedtotal'  => 20,
+            ], 20),
+        ];
+    }
+
+    /**
+     * Returns the warning alerts raised for the given activity rows.
+     *
+     * @param array[] $activities Activity rows.
+     * @return array[]
+     */
+    private function get_warnings(array $activities): array {
+        $alerts = (new insights($activities, 0, []))->get_alerts();
+        return array_values(array_filter($alerts, fn($a) => $a['type'] === 'warning'));
+    }
+
+    /**
+     * A threshold saved as 0 turns its alert off instead of falling back to the default.
+     */
+    public function test_threshold_zero_turns_the_alerts_off(): void {
+        set_config('insight_loweng_pct', '0', 'local_resourcestats');
+        set_config('insight_lowcompletion_pct', '0', 'local_resourcestats');
+
+        $this->assertSame([], $this->get_warnings($this->make_threshold_rows()));
+    }
+
+    /**
+     * A threshold that was never saved falls back to its default (20% and 40%).
+     */
+    public function test_missing_threshold_uses_the_default(): void {
+        unset_config('insight_loweng_pct', 'local_resourcestats');
+        unset_config('insight_lowcompletion_pct', 'local_resourcestats');
+
+        $warnings = $this->get_warnings($this->make_threshold_rows());
+
+        $this->assertCount(2, $warnings);
+        $this->assertStringContainsString('20%', $warnings[0]['message']);
+        $this->assertStringContainsString('40%', $warnings[1]['message']);
+    }
+
+    /**
+     * A value saved before the 0-100 validation existed is clamped into that range: a
+     * negative threshold behaves as 0 and one above 100 as 100.
+     */
+    public function test_out_of_range_threshold_is_clamped(): void {
+        set_config('insight_loweng_pct', '-10', 'local_resourcestats');
+        set_config('insight_lowcompletion_pct', '-10', 'local_resourcestats');
+        $this->assertSame([], $this->get_warnings($this->make_threshold_rows()));
+
+        set_config('insight_loweng_pct', '150', 'local_resourcestats');
+        $activities = [$this->make_row(1, 'Fully opened', 20, 100, [], 20)];
+        $this->assertSame([], $this->get_warnings($activities));
+    }
+
+    /**
+     * The admin form accepts only whole percentages from 0 to 100 for both thresholds.
+     */
+    public function test_threshold_settings_accept_only_zero_to_one_hundred(): void {
+        global $CFG;
+        // Moodle 4.5 does not load the admin library in the PHPUnit bootstrap.
+        require_once($CFG->libdir . '/adminlib.php');
+
+        $this->setAdminUser();
+        $page = admin_get_root(true, true)->locate('local_resourcestats');
+
+        foreach (['insight_loweng_pct', 'insight_lowcompletion_pct'] as $name) {
+            $setting = $page->settings->{"local_resourcestats$name"};
+            foreach (['0', '20', '100'] as $valid) {
+                $this->assertTrue($setting->validate($valid), "$name should accept $valid");
+            }
+            foreach (['-1', '101', '150', '1.5', 'abc', ''] as $invalid) {
+                $this->assertIsString($setting->validate($invalid), "$name should reject '$invalid'");
+            }
+        }
+    }
 }

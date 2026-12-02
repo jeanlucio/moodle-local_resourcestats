@@ -75,7 +75,8 @@ if ($hassiteconfig) {
         get_string('setting_insight_loweng_pct', 'local_resourcestats'),
         get_string('setting_insight_loweng_pct_desc', 'local_resourcestats'),
         20,
-        PARAM_INT
+        \local_resourcestats\course_stats\insights::PERCENT_REGEX,
+        5
     ));
 
     $settings->add(new admin_setting_configtext(
@@ -83,7 +84,8 @@ if ($hassiteconfig) {
         get_string('setting_insight_lowcompletion_pct', 'local_resourcestats'),
         get_string('setting_insight_lowcompletion_pct_desc', 'local_resourcestats'),
         40,
-        PARAM_INT
+        \local_resourcestats\course_stats\insights::PERCENT_REGEX,
+        5
     ));
 
     $ADMIN->add('localplugins', $settings);

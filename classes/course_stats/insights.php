@@ -36,6 +36,9 @@ class insights {
     /** @var int Maximum number of activity pills shown before the rest collapse behind a disclosure. */
     private const MAX_VISIBLE_ITEMS = 5;
 
+    /** @var string Validation for the threshold settings: a whole percentage from 0 to 100. */
+    public const PERCENT_REGEX = '/^(100|[1-9]?[0-9])$/';
+
     /** @var array[] Activity rows as returned by controller::get_template_context(). */
     private array $activities;
 
@@ -66,8 +69,28 @@ class insights {
         $this->activities = $activities;
         $this->totalstudents = $totalstudents;
         $this->visibleuserids = $visibleuserids;
-        $this->lowengpct = (int)(get_config('local_resourcestats', 'insight_loweng_pct') ?: 20);
-        $this->lowcompletionpct = (int)(get_config('local_resourcestats', 'insight_lowcompletion_pct') ?: 40);
+        $this->lowengpct = self::get_threshold('insight_loweng_pct', 20);
+        $this->lowcompletionpct = self::get_threshold('insight_lowcompletion_pct', 40);
+    }
+
+    /**
+     * Reads a percentage threshold setting.
+     *
+     * Only a missing setting falls back to the default: 0 is a valid value and means the
+     * alert never fires. A value saved before the settings were validated against 0-100 is
+     * clamped into that range.
+     *
+     * @param string $name    Setting name within local_resourcestats.
+     * @param int    $default Value used when the setting has never been saved.
+     * @return int
+     */
+    private static function get_threshold(string $name, int $default): int {
+        $value = get_config('local_resourcestats', $name);
+        if ($value === false || $value === '') {
+            return $default;
+        }
+
+        return min(100, max(0, (int)$value));
     }
 
     /**

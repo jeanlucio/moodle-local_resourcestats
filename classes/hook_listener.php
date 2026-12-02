@@ -245,27 +245,27 @@ class hook_listener {
 
         $rows = $DB->get_records_sql($sql, $inparams);
 
-        $userviewrows = $DB->get_records_select(
-            'local_resourcestats_user_views',
-            "cmid $insql",
-            $inparams,
-            '',
-            'id, cmid, userid, viewcount, lastviewtime'
-        );
-        $userviewsbycmid = [];
-        foreach ($userviewrows as $uvrow) {
-            $userviewsbycmid[$uvrow->cmid][] = $uvrow;
+        $restrictions = [];
+        foreach ($rows as $row) {
+            $cmid = (int)$row->cmid;
+            $cm = $cmsbyid[$cmid] ?? null;
+            $restrictions[$cmid] = $cm
+                ? group_visibility::get_activity_group_restriction($cm, $cm->context, $groupidscache)
+                : null;
         }
+
+        // Per-student rows only serve to recompute an activity restricted to the caller's own
+        // groups. Unrestricted activities, the common case, read the aggregate alone, so the
+        // rows are loaded only for activities restricted to at least one group.
+        $restrictedcmids = array_keys(array_filter($restrictions, fn(?array $groupids): bool => !empty($groupids)));
+        $userviewsbycmid = self::get_user_views_by_cmid($restrictedcmids);
 
         $statsmap = [];
         $visiblenamesbygroupids = [];
 
         foreach ($rows as $row) {
             $cmid = (int)$row->cmid;
-            $cm = $cmsbyid[$cmid] ?? null;
-            $restriction = $cm
-                ? group_visibility::get_activity_group_restriction($cm, $cm->context, $groupidscache)
-                : null;
+            $restriction = $restrictions[$cmid];
 
             if ($restriction === null) {
                 $stat = self::build_stat_from_aggregate($row);
@@ -282,6 +282,38 @@ class hook_listener {
         }
 
         return $statsmap;
+    }
+
+    /**
+     * Returns the per-student view rows of the given course modules, grouped by module.
+     *
+     * @param int[] $cmids Course module IDs; an empty list runs no query.
+     * @return array Lists of rows from local_resourcestats_user_views, indexed by course module ID.
+     * @throws \coding_exception
+     * @throws \dml_exception
+     */
+    private static function get_user_views_by_cmid(array $cmids): array {
+        global $DB;
+
+        if (empty($cmids)) {
+            return [];
+        }
+
+        [$insql, $inparams] = $DB->get_in_or_equal($cmids, SQL_PARAMS_NAMED, 'rcm');
+        $userviewrows = $DB->get_records_select(
+            'local_resourcestats_user_views',
+            "cmid $insql",
+            $inparams,
+            '',
+            'id, cmid, userid, viewcount, lastviewtime'
+        );
+
+        $userviewsbycmid = [];
+        foreach ($userviewrows as $uvrow) {
+            $userviewsbycmid[$uvrow->cmid][] = $uvrow;
+        }
+
+        return $userviewsbycmid;
     }
 
     /**

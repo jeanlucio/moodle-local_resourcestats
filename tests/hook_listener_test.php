@@ -217,6 +217,43 @@ final class hook_listener_test extends advanced_testcase {
     }
 
     /**
+     * When no activity is restricted for the caller, the view badges are built from the
+     * aggregate query alone: the per-student rows, needed only to recompute a restricted
+     * activity, are not loaded at all.
+     */
+    public function test_unrestricted_badges_do_not_load_per_student_rows(): void {
+        global $DB;
+        [$course, $cm] = $this->create_separategroups_scenario();
+        $generator = $this->getDataGenerator();
+
+        $student = $generator->create_user();
+        $generator->enrol_user($student->id, $course->id, 'student');
+        $this->insert_user_view($cm->id, $student->id, 3, time());
+
+        $teacher = $generator->create_user();
+        $generator->enrol_user($teacher->id, $course->id, 'editingteacher');
+        $this->setUser($teacher);
+
+        $method = new \ReflectionMethod(hook_listener::class, 'build_view_stats');
+        $groupidscache = [];
+        $args = [[(int)$cm->id], [(int)$cm->id => $cm], \context_course::instance($course->id), &$groupidscache];
+
+        // SQL debugging prints every query the call runs; the output is captured, not shown.
+        ob_start();
+        $DB->set_debug(true);
+        try {
+            $statsmap = $method->invokeArgs(null, $args);
+        } finally {
+            $DB->set_debug(false);
+            $sqllog = ob_get_clean();
+        }
+
+        $this->assertSame(3, $statsmap[(int)$cm->id]->totalviews);
+        $this->assertStringContainsString('local_resourcestats_views', $sqllog);
+        $this->assertStringNotContainsString('local_resourcestats_user_views', $sqllog);
+    }
+
+    /**
      * A teacher without moodle/site:accessallgroups, restricted to one of two separate
      * groups, must see totals recomputed from only their own group, and must never see
      * the name of a student from a group they cannot access.

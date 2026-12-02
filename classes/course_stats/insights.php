@@ -39,7 +39,7 @@ class insights {
     /** @var array[] Activity rows as returned by controller::get_template_context(). */
     private array $activities;
 
-    /** @var int Total enrolled students (excluding teachers). */
+    /** @var int Students visible to the caller at course level (excluding teachers). */
     private int $totalstudents;
 
     /** @var int[] Userids of the students visible to the caller. */
@@ -100,7 +100,9 @@ class insights {
                     'suffix'    => '',
                 ];
             } else if (
-                $this->totalstudents > 0
+                // Each row's percentage has its own denominator (the whole course, or one
+                // group), so the guard reads that row's base rather than $this->totalstudents.
+                (int)$activity['_engagementbase'] > 0
                 && $activity['engagementpct'] < $this->lowengpct
             ) {
                 $loweng[] = [

@@ -275,7 +275,7 @@ final class controller_test extends advanced_testcase {
     /**
      * A teacher without moodle/site:accessallgroups, restricted to one of two separate
      * groups in a course with separate groups mode, must only count students from their
-     * own group in totalstudents.
+     * own group in totalstudents while every activity is itself in separate groups.
      */
     public function test_group_restricted_teacher_sees_only_own_group(): void {
         $generator = $this->getDataGenerator();
@@ -302,12 +302,94 @@ final class controller_test extends advanced_testcase {
         $generator->enrol_user($teacher->id, $course->id, $restrictedroleid);
         groups_add_member($group1, $teacher);
 
-        $generator->create_module('page', ['course' => $course->id]);
+        $generator->create_module('page', ['course' => $course->id, 'groupmode' => SEPARATEGROUPS]);
 
         $this->setUser($teacher);
         $ctx = (new controller($course, $context))->get_template_context();
 
         $this->assertEquals(1, $ctx['totalstudents']);
+        $this->assertFalse($ctx['showgrouptotal']);
+    }
+
+    /**
+     * Builds a course in separate groups mode (not forced) with one student in the
+     * teacher's own group and two in another group, plus a page set to "No groups" whose
+     * course-wide aggregate counts all three students.
+     *
+     * @param bool $teacheringroup Whether the restricted teacher belongs to the first group.
+     * @return array [course, context, teacher]
+     */
+    private function create_course_with_ungrouped_activity(bool $teacheringroup): array {
+        global $DB;
+
+        $generator = $this->getDataGenerator();
+        $course = $generator->create_course(['groupmode' => SEPARATEGROUPS, 'groupmodeforce' => 0]);
+        $context = context_course::instance($course->id);
+
+        $group1 = $generator->create_group(['courseid' => $course->id]);
+        $group2 = $generator->create_group(['courseid' => $course->id]);
+        foreach ([$group1, $group2, $group2] as $group) {
+            $student = $generator->create_user();
+            $generator->enrol_user($student->id, $course->id, 'student');
+            groups_add_member($group, $student);
+        }
+
+        $restrictedroleid = $generator->create_role(['shortname' => 'grouprestrictedteacher']);
+        $generator->create_role_capability(
+            $restrictedroleid,
+            ['moodle/course:manageactivities' => 'allow'],
+            \context_system::instance()
+        );
+        $teacher = $generator->create_user();
+        $generator->enrol_user($teacher->id, $course->id, $restrictedroleid);
+        if ($teacheringroup) {
+            groups_add_member($group1, $teacher);
+        }
+
+        $page = $generator->create_module('page', ['course' => $course->id, 'groupmode' => NOGROUPS]);
+        $cm = get_coursemodule_from_instance('page', $page->id, $course->id, false, MUST_EXIST);
+        $DB->insert_record('local_resourcestats_views', (object) [
+            'cmid' => $cm->id, 'totalviews' => 5, 'uniqueviews' => 3,
+            'lastuserid' => null, 'lastviewtime' => time(),
+            'deletedviews' => 0, 'deletedcount' => 0,
+        ]);
+
+        return [$course, $context, $teacher];
+    }
+
+    /**
+     * An activity set to "No groups" in a course in separate groups reads the course-wide
+     * aggregate, so its engagement is measured against every student of the course, not
+     * the restricted teacher's own group, and the footer counts that same population.
+     */
+    public function test_ungrouped_activity_in_separate_groups_course_uses_every_student(): void {
+        [$course, $context, $teacher] = $this->create_course_with_ungrouped_activity(true);
+
+        $this->setUser($teacher);
+        $ctx = (new controller($course, $context))->get_template_context();
+        $row = $ctx['activities'][0];
+
+        $this->assertEquals(3, $row['uniqueviews']);
+        // 3 of the course's 3 students; dividing by the teacher's group of 1 gave 300%.
+        $this->assertEquals(100, $row['engagementpct']);
+        $this->assertEquals(3, $ctx['totalstudents']);
+        $this->assertTrue($ctx['showgrouptotal']);
+        $this->assertEquals(1, $ctx['grouptotalstudents']);
+    }
+
+    /**
+     * A restricted teacher in no group still sees the real engagement of an activity set
+     * to "No groups", not 0% for an activity every student opened.
+     */
+    public function test_ungrouped_activity_engagement_for_teacher_in_no_group(): void {
+        [$course, $context, $teacher] = $this->create_course_with_ungrouped_activity(false);
+
+        $this->setUser($teacher);
+        $ctx = (new controller($course, $context))->get_template_context();
+
+        $this->assertEquals(100, $ctx['activities'][0]['engagementpct']);
+        $this->assertEquals(3, $ctx['totalstudents']);
+        $this->assertEquals(0, $ctx['grouptotalstudents']);
     }
 
     /**

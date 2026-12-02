@@ -82,14 +82,23 @@ final class insights_test extends advanced_testcase {
      * @param array  $completion  Optional completion fields: hascompletion, completed,
      *                            trackedtotal. Omitted means the activity does not track
      *                            completion at all.
+     * @param int    $engagementbase Denominator $engpct was computed against.
      * @return array
      */
-    private function make_row(int $cmid, string $name, int $uniqueviews, int $engpct, array $completion = []): array {
+    private function make_row(
+        int $cmid,
+        string $name,
+        int $uniqueviews,
+        int $engpct,
+        array $completion = [],
+        int $engagementbase = 1
+    ): array {
         return array_merge([
             'cmid'          => $cmid,
             'activityname'  => $name,
             'uniqueviews'   => $uniqueviews,
             'engagementpct' => $engpct,
+            '_engagementbase' => $engagementbase,
             'detailurl'     => '/local/resourcestats/view_stats.php?id=' . $cmid,
             'hascompletion' => false,
             'completed'     => 0,
@@ -249,6 +258,44 @@ final class insights_test extends advanced_testcase {
         $alerts = (new insights($activities, 2, [$s1->id, $s2->id]))->get_alerts();
         $warnings = array_filter($alerts, fn ($a) => $a['type'] === 'warning');
         $this->assertEmpty($warnings);
+    }
+
+    /**
+     * The low-engagement guard reads each row's own denominator, not the course-level
+     * visible total: a course-wide row is still measured against every student of the
+     * course when the caller's own group is empty.
+     */
+    public function test_low_engagement_uses_the_row_denominator(): void {
+        set_config('insight_loweng_pct', '50', 'local_resourcestats');
+
+        $activities = [
+            $this->make_row($this->cmids[0], 'Course-wide reading', 3, 10, [], 30),
+        ];
+
+        $alerts = (new insights($activities, 0, []))->get_alerts();
+        $warnings = array_values(array_filter($alerts, fn ($a) => $a['type'] === 'warning'));
+        $this->assertCount(1, $warnings);
+        $this->assertEquals(['Course-wide reading'], $this->item_names($warnings[0]));
+    }
+
+    /**
+     * A row with no denominator has no meaningful percentage and never raises the
+     * low-engagement alert, even when the course-level total is positive.
+     */
+    public function test_low_engagement_skips_a_row_without_denominator(): void {
+        set_config('insight_loweng_pct', '50', 'local_resourcestats');
+
+        $gen = $this->getDataGenerator();
+        $student = $gen->create_user();
+        $gen->enrol_user($student->id, $this->course->id, 'student');
+        $this->record_access($this->cmids[0], $student->id);
+
+        $activities = [
+            $this->make_row($this->cmids[0], 'Orphan views', 2, 0, [], 0),
+        ];
+
+        $alerts = (new insights($activities, 1, [$student->id]))->get_alerts();
+        $this->assertEmpty(array_filter($alerts, fn ($a) => $a['type'] === 'warning'));
     }
 
     /**

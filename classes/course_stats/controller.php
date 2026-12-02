@@ -170,7 +170,8 @@ class controller {
 
     /**
      * Returns per-activity stat rows: cmid, modtype, totalviews, uniqueviews, lastviewtime,
-     * and _denominator (the engagement-percentage denominator to use for that row).
+     * _denominator (the engagement-percentage denominator to use for that row) and
+     * _coursewide (whether the row covers every student of the course).
      *
      * Each activity's own effective group mode is checked independently
      * (group_visibility::get_activity_group_restriction()) rather than deciding once for
@@ -183,7 +184,10 @@ class controller {
      * An activity whose own group mode does not restrict it reads the course-wide running
      * aggregate in local_resourcestats_views, which also preserves the contribution of
      * GDPR-erased students (their view counted at the time it happened, never later
-     * decremented), using $totalstudents as its denominator.
+     * decremented). Its denominator is every student of the course, not the course-level
+     * visible subset: a course in separate groups that does not force its group mode can hold
+     * an activity set to "No groups", whose aggregate counts students of every group, and
+     * dividing that by the caller's own group alone could exceed 100%.
      *
      * An activity restricted to specific groups recomputes from
      * local_resourcestats_user_views instead, scoped to the caller's own group members for
@@ -194,12 +198,11 @@ class controller {
      *
      * @param int[]       $cmids       Trackable course module IDs.
      * @param \stdClass[] $allstudents Every enrolled student, from get_all_students().
-     * @param int         $totalstudents Course-level denominator for an unrestricted activity.
      * @return \stdClass[] Rows, in $cmids order.
      * @throws \dml_exception
      * @throws \coding_exception
      */
-    private function fetch_activity_rows(array $cmids, array $allstudents, int $totalstudents): array {
+    private function fetch_activity_rows(array $cmids, array $allstudents): array {
         global $DB;
 
         $modinfo = get_fast_modinfo($this->course);
@@ -232,7 +235,8 @@ class controller {
                  LEFT JOIN {local_resourcestats_views} v ON v.cmid = cm.id
                      WHERE cm.id $insql";
             foreach ($DB->get_records_sql($sql, $inparams) as $row) {
-                $row->_denominator = $totalstudents;
+                $row->_denominator = count($allstudents);
+                $row->_coursewide = true;
                 $rowsbycmid[$row->cmid] = $row;
             }
         }
@@ -257,6 +261,7 @@ class controller {
                          WHERE cm.id $insql";
                 foreach ($DB->get_records_sql($sql, $inparams) as $row) {
                     $row->_denominator = 0;
+                    $row->_coursewide = false;
                     $rowsbycmid[$row->cmid] = $row;
                 }
                 continue;
@@ -278,6 +283,7 @@ class controller {
                   GROUP BY cm.id, m.name";
             foreach ($DB->get_records_sql($sql, $params) as $row) {
                 $row->_denominator = $bucketdenominator;
+                $row->_coursewide = false;
                 $rowsbycmid[$row->cmid] = $row;
             }
         }
@@ -396,8 +402,20 @@ class controller {
             ];
         }
 
-        $rows    = $this->fetch_activity_rows($cmids, $allstudents, $totalstudents);
+        $rows    = $this->fetch_activity_rows($cmids, $allstudents);
         $modinfo = get_fast_modinfo($this->course);
+
+        // The footer counts the population the percentages in the table are measured against.
+        // Once any row covers the whole course, that is every student of the course, with the
+        // caller's own group shown as part of it.
+        $footertotal = $totalstudents;
+        foreach ($rows as $row) {
+            if ($row->_coursewide) {
+                $footertotal = count($allstudents);
+                break;
+            }
+        }
+        $showgrouptotal = $grouptotalcount !== null && $grouptotalcount !== $footertotal;
 
         $cms = [];
         foreach ($cmids as $cmid) {
@@ -429,6 +447,7 @@ class controller {
                 'totalviews'     => (int)$row->totalviews,
                 'uniqueviews'    => (int)$row->uniqueviews,
                 'engagementpct'  => $engagementpct,
+                '_engagementbase' => (int)$denominator,
                 'lastviewtime'   => $row->lastviewtime ? userdate($row->lastviewtime) : '',
                 '_lastviewts'    => (int)($row->lastviewtime ?? 0),
                 'detailurl'      => $detailurl->out(false),
@@ -479,7 +498,7 @@ class controller {
             'coursename'         => text::plain($this->course->fullname, $this->context),
             'activities'         => $paged,
             'hasactivities'      => !empty($activities),
-            'totalstudents'      => $totalstudents,
+            'totalstudents'      => $footertotal,
             'showgrouptotal'     => $showgrouptotal,
             'grouptotalstudents' => $grouptotalcount ?? 0,
             'exporturlcsv'       => $exporturlcsv->out(false),

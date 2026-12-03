@@ -169,8 +169,10 @@ final class restore_test extends advanced_testcase {
         $this->assertEquals($this->last->id, $views->lastuserid);
         $this->assertEquals($source->lastviewtime, $views->lastviewtime);
 
-        $sourcerows = $DB->get_records('local_resourcestats_user_views', ['cmid' => $this->page->cmid], '', 'userid, *');
-        $rows = $DB->get_records('local_resourcestats_user_views', ['cmid' => $newcmid], '', 'userid, *');
+        // Keyed by student; the field list is explicit, since "userid, *" is not valid on MySQL.
+        $fields = 'userid, courseid, viewcount, firstviewtime, lastviewtime';
+        $sourcerows = $DB->get_records('local_resourcestats_user_views', ['cmid' => $this->page->cmid], '', $fields);
+        $rows = $DB->get_records('local_resourcestats_user_views', ['cmid' => $newcmid], '', $fields);
         $this->assertEqualsCanonicalizing([$this->first->id, $this->last->id], array_keys($rows));
         foreach ($rows as $userid => $row) {
             $this->assertEquals($newcourseid, $row->courseid);

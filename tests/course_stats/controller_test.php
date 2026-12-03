@@ -543,6 +543,48 @@ final class controller_test extends advanced_testcase {
     }
 
     /**
+     * The course export scopes each activity by its own group mode, like the course page and
+     * the activity page: an activity set to "No groups" lists every student of the course and
+     * one in separate groups only the teacher's group.
+     *
+     * @dataProvider teacher_group_provider
+     * @param bool $teacheringroup       Whether the teacher belongs to the first group.
+     * @param int  $visibleingroupedpage Students the teacher sees in the separate-groups page.
+     */
+    public function test_export_lists_every_student_of_an_ungrouped_activity(
+        bool $teacheringroup,
+        int $visibleingroupedpage
+    ): void {
+        [$course, $context, $teacher] = $this->create_course_with_ungrouped_activity($teacheringroup);
+        $this->getDataGenerator()->create_module('page', [
+            'course'    => $course->id,
+            'name'      => 'Grouped page',
+            'groupmode' => SEPARATEGROUPS,
+        ]);
+
+        $this->setUser($teacher);
+        [, , $rows] = $this->export_course($course, $context);
+
+        $grouped = array_filter($rows, fn(array $row): bool => $row[0] === 'Grouped page');
+        $ungrouped = array_values(array_diff_key($rows, $grouped));
+        $this->assertCount(3, $ungrouped);
+        $this->assertSame([1, 1, 1], array_column($ungrouped, 2));
+        $this->assertCount($visibleingroupedpage, $grouped);
+    }
+
+    /**
+     * A teacher in the first group, and a teacher in no group.
+     *
+     * @return array
+     */
+    public static function teacher_group_provider(): array {
+        return [
+            'teacher in a group'   => [true, 1],
+            'teacher in no group'  => [false, 0],
+        ];
+    }
+
+    /**
      * An activity set to "No groups" in a course in separate groups reads the course-wide
      * aggregate, so its engagement is measured against every student of the course, not
      * the restricted teacher's own group, and the footer counts that same population.
@@ -726,7 +768,9 @@ final class controller_test extends advanced_testcase {
         $generator->enrol_user($teacher->id, $course->id, $restrictedroleid);
         groups_add_member($group1, $teacher);
 
-        $generator->create_module('page', ['course' => $course->id]);
+        // In separate groups, as a new activity of this course gets in the form; the generator
+        // would leave it as "No groups", which the export rightly lists in full.
+        $generator->create_module('page', ['course' => $course->id, 'groupmode' => SEPARATEGROUPS]);
 
         $this->setUser($teacher);
         [, , $rows] = $this->export_course($course, $context);

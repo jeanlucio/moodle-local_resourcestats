@@ -522,11 +522,12 @@ class controller {
      *
      * One row per (student, activity) combination. Students with no access have viewcount = 0.
      *
-     * Each activity's own group mode is checked independently, exactly as
-     * fetch_activity_rows() does for the on-screen table: a course-level-visible student
-     * is further excluded from a specific activity's rows when that activity overrides the
-     * course's group mode to separate groups and the student is outside the caller's own
-     * group for it.
+     * Each activity's own group mode decides its rows, as on the course page, the activity page
+     * and its own export: an activity restricted to the caller's groups lists those groups'
+     * students, and one that is not (set to "No groups" in a course in separate groups that
+     * does not force it) lists every student of the course. The list therefore starts from all
+     * students, not from those the caller sees at course level, which would drop the others
+     * from such an activity.
      *
      * @return array Three-element array: [filename, columns, datarows]; datarows is iterable,
      *               produced one row at a time (see generate_export_rows()).
@@ -534,9 +535,8 @@ class controller {
      * @throws \coding_exception
      */
     public function get_rows_for_export(): array {
-        $allstudents = $this->get_all_students();
-        $students    = $this->get_students($allstudents);
-        $cmids       = $this->get_trackable_cmids();
+        $students = $this->get_all_students();
+        $cmids    = $this->get_trackable_cmids();
 
         $columns = [
             get_string('col_activity', 'local_resourcestats'),
@@ -565,21 +565,20 @@ class controller {
      * row as it arrives, so the rows are never held in memory together.
      *
      * The view counts and completion states the rows need are read EXPORT_BATCH activities at a
-     * time, so memory grows with the students times the batch, not times every activity. They
-     * are read only for the students the caller sees at course level: an activity can narrow
-     * that list further, never widen it, so another group's rows would only be discarded. The
-     * queries run once per batch on purpose, trading a few queries for bounded memory.
+     * time, so memory grows with the students times the batch, not times every activity. Within
+     * a batch, activities sharing the same group restriction are read together and only for the
+     * students that restriction lets the caller see, so another group's rows are never loaded.
+     * The queries run per batch on purpose, trading a few queries for bounded memory.
      *
      * The body runs when download_data() starts iterating, after the response headers.
      *
      * @param int[] $cmids Trackable course module IDs, in course order.
-     * @param \stdClass[] $students Students visible to the caller at course level, by user ID.
+     * @param \stdClass[] $students Every student of the course, by user ID.
      * @return \Generator Rows of seven cells, matching the columns of get_rows_for_export().
      * @throws \dml_exception
      * @throws \coding_exception
      */
     private function generate_export_rows(array $cmids, array $students): \Generator {
-        $groupids      = group_visibility::get_course_group_restriction($this->course, $this->context) ?? 0;
         $modinfo       = get_fast_modinfo($this->course);
         $never         = get_string('never', 'local_resourcestats');
         $groupidscache = [];
@@ -588,8 +587,25 @@ class controller {
         $trackedusers  = completion_stats::get_tracked_userids($this->context);
 
         foreach (array_chunk($cmids, self::EXPORT_BATCH) as $batch) {
-            $viewsindex = $this->get_views_index($batch, $groupids);
-            $completionstates = completion_stats::get_user_states($batch, $this->context, $groupids);
+            // Null for an activity the caller sees whole; an empty list (a caller in no group of
+            // a restricted activity) needs no read, since nobody is listed.
+            $scopes = [];
+            foreach ($batch as $cmid) {
+                $cm = $modinfo->get_cm($cmid);
+                $restriction = group_visibility::get_activity_group_restriction($cm, $cm->context, $groupidscache);
+                if ($restriction !== []) {
+                    $key = $restriction === null ? 'all' : implode(',', $restriction);
+                    $scopes[$key]['groupids'] = $restriction ?? 0;
+                    $scopes[$key]['cmids'][] = $cmid;
+                }
+            }
+
+            $viewsindex = [];
+            $completionstates = [];
+            foreach ($scopes as $scope) {
+                $viewsindex += $this->get_views_index($scope['cmids'], $scope['groupids']);
+                $completionstates += completion_stats::get_user_states($scope['cmids'], $this->context, $scope['groupids']);
+            }
 
             foreach ($batch as $cmid) {
                 $cm            = $modinfo->get_cm($cmid);

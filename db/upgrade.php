@@ -70,6 +70,15 @@ function xmldb_local_resourcestats_upgrade(int $oldversion): bool {
         upgrade_plugin_savepoint(true, 2026120301, 'local', 'resourcestats');
     }
 
+    if ($oldversion < 2026120302) {
+        // Store the course ID in both tables: once remove_course_contents() has deleted a course's
+        // modules, the course ID is the only way left to find that course's rows.
+        local_resourcestats_upgrade_add_courseid('local_resourcestats_user_views');
+        local_resourcestats_upgrade_add_courseid('local_resourcestats_views');
+
+        upgrade_plugin_savepoint(true, 2026120302, 'local', 'resourcestats');
+    }
+
     return true;
 }
 
@@ -89,4 +98,44 @@ function local_resourcestats_upgrade_purge_orphaned_rows(): void {
     $orphansql = 'cmid NOT IN (SELECT cm.id FROM {course_modules} cm)';
     $DB->delete_records_select('local_resourcestats_user_views', $orphansql);
     $DB->delete_records_select('local_resourcestats_views', $orphansql);
+}
+
+/**
+ * Adds a NOT NULL, indexed courseid column to one statistics table (step 2026120302).
+ *
+ * Fills it from course_modules. A row whose module no longer exists was left behind by a
+ * restore that deleted the course contents, which fires no module event: it can no longer be
+ * attributed to a course, nor reached by the Privacy API, so it is deleted.
+ *
+ * Every part can run again after an interruption: the column is added only if missing, only
+ * empty values are filled, and the key is created only if the index does not exist.
+ *
+ * @param string $tablename Table name without prefix.
+ * @throws \ddl_exception
+ * @throws \dml_exception
+ */
+function local_resourcestats_upgrade_add_courseid(string $tablename): void {
+    global $DB;
+
+    $dbman = $DB->get_manager();
+    $table = new xmldb_table($tablename);
+
+    $field = new xmldb_field('courseid', XMLDB_TYPE_INTEGER, '10', null, null, null, null, 'cmid');
+    if (!$dbman->field_exists($table, $field)) {
+        $dbman->add_field($table, $field);
+    }
+
+    $DB->execute(
+        "UPDATE {{$tablename}}
+            SET courseid = (SELECT cm.course FROM {course_modules} cm WHERE cm.id = {{$tablename}}.cmid)
+          WHERE courseid IS NULL"
+    );
+    $DB->delete_records_select($tablename, 'courseid IS NULL');
+
+    if (!$DB->get_columns($tablename, false)['courseid']->not_null) {
+        $field = new xmldb_field('courseid', XMLDB_TYPE_INTEGER, '10', null, XMLDB_NOTNULL, null, null, 'cmid');
+        $dbman->change_field_notnull($table, $field);
+    }
+
+    $dbman->add_key($table, new xmldb_key('courseid', XMLDB_KEY_FOREIGN, ['courseid'], 'course', ['id']));
 }

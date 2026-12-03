@@ -107,8 +107,9 @@ final class hook_listener_test extends advanced_testcase {
      */
     private function insert_user_view(int $cmid, int $userid, int $viewcount, int $lastviewat): void {
         global $DB;
+        $courseid = (int)$DB->get_field('course_modules', 'course', ['id' => $cmid]);
         $DB->insert_record('local_resourcestats_user_views', (object) [
-            'cmid' => $cmid, 'userid' => $userid, 'viewcount' => $viewcount,
+            'cmid' => $cmid, 'courseid' => $courseid, 'userid' => $userid, 'viewcount' => $viewcount,
             'firstviewtime' => $lastviewat, 'lastviewtime' => $lastviewat,
         ]);
 
@@ -125,7 +126,7 @@ final class hook_listener_test extends advanced_testcase {
             $DB->update_record('local_resourcestats_views', $aggregate);
         } else {
             $DB->insert_record('local_resourcestats_views', (object) [
-                'cmid' => $cmid, 'totalviews' => $viewcount, 'uniqueviews' => 1,
+                'cmid' => $cmid, 'courseid' => $courseid, 'totalviews' => $viewcount, 'uniqueviews' => 1,
                 'lastuserid' => $userid, 'lastviewtime' => $lastviewat,
                 'deletedviews' => 0, 'deletedcount' => 0,
             ]);

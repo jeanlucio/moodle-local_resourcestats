@@ -391,7 +391,7 @@ final class observer_test extends advanced_testcase {
         $this->view_module($this->student);
 
         $DB->insert_record('local_resourcestats_views', (object) [
-            'cmid' => 999999, 'totalviews' => 5, 'uniqueviews' => 1,
+            'cmid' => 999999, 'courseid' => 0, 'totalviews' => 5, 'uniqueviews' => 1,
             'lastuserid' => $this->student->id, 'lastviewtime' => time(),
             'deletedviews' => 0, 'deletedcount' => 0,
         ]);
@@ -402,6 +402,40 @@ final class observer_test extends advanced_testcase {
         $this->assertTrue($DB->record_exists('local_resourcestats_user_views', ['cmid' => $othercm->id]));
         $this->assertTrue($DB->record_exists('local_resourcestats_views', ['cmid' => $othercm->id]));
         $this->assertTrue($DB->record_exists('local_resourcestats_views', ['cmid' => 999999]));
+    }
+
+    /**
+     * A restore that deletes the existing contents of the course removes that course's rows.
+     * remove_course_contents() deletes the modules there without course_module_deleted, and no
+     * hook is dispatched: only course_content_deleted fires, once the modules are gone, so the
+     * rows are found through the course ID both tables store. Another course is left alone.
+     */
+    public function test_restore_deleting_course_contents_removes_statistics_rows(): void {
+        global $CFG, $DB;
+        require_once($CFG->dirroot . '/backup/util/includes/restore_includes.php');
+
+        $generator = $this->getDataGenerator();
+        $othercourse = $generator->create_course();
+        $otherpage = $generator->create_module('page', ['course' => $othercourse->id]);
+        $generator->enrol_user($this->student->id, $othercourse->id, 'student');
+        $othercm = get_coursemodule_from_instance('page', $otherpage->id, $othercourse->id, false, MUST_EXIST);
+        $this->view_module($this->student, $othercm);
+        $this->view_module($this->student);
+
+        $this->assertEquals(
+            $this->course->id,
+            $DB->get_field('local_resourcestats_user_views', 'courseid', ['cmid' => $this->cm->id])
+        );
+        $this->assertEquals($this->course->id, $DB->get_field('local_resourcestats_views', 'courseid', ['cmid' => $this->cm->id]));
+
+        // The call restore_controller::execute_plan() makes for a "delete the existing contents" target.
+        \restore_dbops::delete_course_content($this->course->id);
+
+        $this->assertFalse($DB->record_exists('course_modules', ['id' => $this->cm->id]));
+        $this->assertFalse($DB->record_exists('local_resourcestats_user_views', ['cmid' => $this->cm->id]));
+        $this->assertFalse($DB->record_exists('local_resourcestats_views', ['cmid' => $this->cm->id]));
+        $this->assertTrue($DB->record_exists('local_resourcestats_user_views', ['cmid' => $othercm->id]));
+        $this->assertTrue($DB->record_exists('local_resourcestats_views', ['cmid' => $othercm->id]));
     }
 
     /**

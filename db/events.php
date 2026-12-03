@@ -35,4 +35,9 @@ $observers = [
         'callback'  => '\local_resourcestats\observer::course_module_deleted',
         'internal'  => true,
     ],
+    [
+        'eventname' => '\core\event\course_content_deleted',
+        'callback'  => '\local_resourcestats\observer::course_content_deleted',
+        'internal'  => true,
+    ],
 ];

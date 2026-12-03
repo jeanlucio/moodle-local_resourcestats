@@ -58,6 +58,7 @@ class provider implements
             'local_resourcestats_views',
             [
                 'cmid'         => 'privacy:metadata:local_resourcestats_views:cmid',
+                'courseid'     => 'privacy:metadata:local_resourcestats_views:courseid',
                 'totalviews'   => 'privacy:metadata:local_resourcestats_views:totalviews',
                 'uniqueviews'  => 'privacy:metadata:local_resourcestats_views:uniqueviews',
                 'lastuserid'   => 'privacy:metadata:local_resourcestats_views:lastuserid',
@@ -72,6 +73,7 @@ class provider implements
             'local_resourcestats_user_views',
             [
                 'cmid'          => 'privacy:metadata:local_resourcestats_user_views:cmid',
+                'courseid'      => 'privacy:metadata:local_resourcestats_user_views:courseid',
                 'userid'        => 'privacy:metadata:local_resourcestats_user_views:userid',
                 'viewcount'     => 'privacy:metadata:local_resourcestats_user_views:viewcount',
                 'firstviewtime' => 'privacy:metadata:local_resourcestats_user_views:firstviewtime',

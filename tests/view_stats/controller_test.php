@@ -83,6 +83,7 @@ final class controller_test extends advanced_testcase {
         $now = time();
         $DB->insert_record('local_resourcestats_user_views', (object) [
             'cmid'          => $this->cm->id,
+            'courseid'        => $this->cm->course,
             'userid'        => $userid,
             'viewcount'     => $viewcount,
             'firstviewtime' => $firsttime ?? $now,
@@ -109,6 +110,7 @@ final class controller_test extends advanced_testcase {
         global $DB;
         $DB->insert_record('local_resourcestats_views', (object) [
             'cmid'         => $this->cm->id,
+            'courseid'       => $this->cm->course,
             'totalviews'   => $totalviews,
             'uniqueviews'  => $uniqueviews,
             'lastuserid'   => $lastuserid,
@@ -464,11 +466,11 @@ final class controller_test extends advanced_testcase {
         groups_add_member($group1, $teacher);
 
         $DB->insert_record('local_resourcestats_user_views', (object) [
-            'cmid' => $cm->id, 'userid' => $ingroup->id, 'viewcount' => 4,
+            'cmid' => $cm->id, 'courseid' => $cm->course, 'userid' => $ingroup->id, 'viewcount' => 4,
             'firstviewtime' => time(), 'lastviewtime' => time(),
         ]);
         $DB->insert_record('local_resourcestats_user_views', (object) [
-            'cmid' => $cm->id, 'userid' => $outgroup->id, 'viewcount' => 7,
+            'cmid' => $cm->id, 'courseid' => $cm->course, 'userid' => $outgroup->id, 'viewcount' => 7,
             'firstviewtime' => time(), 'lastviewtime' => time(),
         ]);
 
@@ -532,7 +534,7 @@ final class controller_test extends advanced_testcase {
         // Simulates the aggregate state after an unrelated (out-of-group) student was
         // GDPR-erased: no row left in user_views, only the course-wide aggregate columns.
         $DB->insert_record('local_resourcestats_views', (object) [
-            'cmid' => $cm->id, 'totalviews' => 2, 'uniqueviews' => 1,
+            'cmid' => $cm->id, 'courseid' => $cm->course, 'totalviews' => 2, 'uniqueviews' => 1,
             'lastuserid' => null, 'lastviewtime' => time(),
             'deletedviews' => 8, 'deletedcount' => 2,
         ]);
@@ -590,8 +592,9 @@ final class controller_test extends advanced_testcase {
      */
     private function insert_user_view_for(int $cmid, int $userid, int $viewcount): void {
         global $DB;
+        $courseid = (int)$DB->get_field('course_modules', 'course', ['id' => $cmid]);
         $DB->insert_record('local_resourcestats_user_views', (object) [
-            'cmid' => $cmid, 'userid' => $userid, 'viewcount' => $viewcount,
+            'cmid' => $cmid, 'courseid' => $courseid, 'userid' => $userid, 'viewcount' => $viewcount,
             'firstviewtime' => time(), 'lastviewtime' => time(),
         ]);
     }

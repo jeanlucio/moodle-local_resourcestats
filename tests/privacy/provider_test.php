@@ -80,6 +80,7 @@ final class provider_test extends provider_testcase {
         $now = time();
         $DB->insert_record('local_resourcestats_user_views', (object) [
             'cmid'          => $this->cm->id,
+            'courseid'        => $this->cm->course,
             'userid'        => $userid,
             'viewcount'     => $viewcount,
             'firstviewtime' => $firsttime ?? $now,
@@ -169,6 +170,7 @@ final class provider_test extends provider_testcase {
         global $DB;
         $DB->insert_record('local_resourcestats_views', (object) [
             'cmid'         => $this->cm->id,
+            'courseid'       => $this->cm->course,
             'totalviews'   => $totalviews,
             'uniqueviews'  => $uniqueviews,
             'lastuserid'   => $lastuserid,
@@ -326,7 +328,7 @@ final class provider_test extends provider_testcase {
         $this->insert_user_view($student->id, 5);
         global $DB;
         $DB->insert_record('local_resourcestats_user_views', (object) [
-            'cmid' => $cm2->id, 'userid' => $student->id, 'viewcount' => 9,
+            'cmid' => $cm2->id, 'courseid' => $cm2->course, 'userid' => $student->id, 'viewcount' => 9,
             'firstviewtime' => time(), 'lastviewtime' => time(),
         ]);
 
@@ -373,7 +375,7 @@ final class provider_test extends provider_testcase {
             $page = $generator->create_module('page', ['course' => $this->course->id]);
             $cm = get_coursemodule_from_instance('page', $page->id, $this->course->id, false, MUST_EXIST);
             $DB->insert_record('local_resourcestats_user_views', (object) [
-                'cmid' => $cm->id, 'userid' => $student->id, 'viewcount' => 1,
+                'cmid' => $cm->id, 'courseid' => $cm->course, 'userid' => $student->id, 'viewcount' => 1,
                 'firstviewtime' => time(), 'lastviewtime' => time(),
             ]);
         }
@@ -405,11 +407,11 @@ final class provider_test extends provider_testcase {
         $this->insert_aggregate(3, 1, $student->id);
 
         $DB->insert_record('local_resourcestats_user_views', (object) [
-            'cmid' => $cm2->id, 'userid' => $student->id, 'viewcount' => 6,
+            'cmid' => $cm2->id, 'courseid' => $cm2->course, 'userid' => $student->id, 'viewcount' => 6,
             'firstviewtime' => time(), 'lastviewtime' => time(),
         ]);
         $DB->insert_record('local_resourcestats_views', (object) [
-            'cmid' => $cm2->id, 'totalviews' => 6, 'uniqueviews' => 1,
+            'cmid' => $cm2->id, 'courseid' => $cm2->course, 'totalviews' => 6, 'uniqueviews' => 1,
             'lastuserid' => $student->id, 'lastviewtime' => time(),
             'deletedviews' => 0, 'deletedcount' => 0,
         ]);
@@ -456,11 +458,11 @@ final class provider_test extends provider_testcase {
         $this->insert_user_view($student->id, 4);
         $this->insert_aggregate(9, 2, $student->id);
         $DB->insert_record('local_resourcestats_user_views', (object) [
-            'cmid' => $cm2->id, 'userid' => $other->id, 'viewcount' => 5,
+            'cmid' => $cm2->id, 'courseid' => $cm2->course, 'userid' => $other->id, 'viewcount' => 5,
             'firstviewtime' => time(), 'lastviewtime' => time(),
         ]);
         $DB->insert_record('local_resourcestats_views', (object) [
-            'cmid' => $cm2->id, 'totalviews' => 5, 'uniqueviews' => 1,
+            'cmid' => $cm2->id, 'courseid' => $cm2->course, 'totalviews' => 5, 'uniqueviews' => 1,
             'lastuserid' => $other->id, 'lastviewtime' => time(),
             'deletedviews' => 0, 'deletedcount' => 0,
         ]);
@@ -495,11 +497,11 @@ final class provider_test extends provider_testcase {
                 $page = $generator->create_module('page', ['course' => $this->course->id]);
                 $cm = get_coursemodule_from_instance('page', $page->id, $this->course->id, false, MUST_EXIST);
                 $DB->insert_record('local_resourcestats_user_views', (object) [
-                    'cmid' => $cm->id, 'userid' => $student->id, 'viewcount' => 2,
+                    'cmid' => $cm->id, 'courseid' => $cm->course, 'userid' => $student->id, 'viewcount' => 2,
                     'firstviewtime' => time(), 'lastviewtime' => time(),
                 ]);
                 $DB->insert_record('local_resourcestats_views', (object) [
-                    'cmid' => $cm->id, 'totalviews' => 2, 'uniqueviews' => 1,
+                    'cmid' => $cm->id, 'courseid' => $cm->course, 'totalviews' => 2, 'uniqueviews' => 1,
                     'lastuserid' => $student->id, 'lastviewtime' => time(),
                     'deletedviews' => 0, 'deletedcount' => 0,
                 ]);

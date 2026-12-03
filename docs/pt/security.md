@@ -15,8 +15,10 @@
   restrição de grupos separados, limitada ao próprio grupo do professor quando ele
   não possui `moodle/site:accessallgroups` — inclusive quando uma atividade
   específica sobrescreve o modo de grupo do curso
-* Exclusão de instância e de curso são observadas: apagar um módulo ou um curso
-  inteiro remove imediatamente suas linhas de estatística, e só as daquele curso
+* Exclusão de instância e de curso são observadas: apagar um módulo, um curso inteiro
+  ou o conteúdo de um curso substituído por uma restauração remove imediatamente suas
+  linhas de estatística, e só as daquele curso, sem deixar dado de estudante fora do
+  alcance da Privacy API
 
 ### 🗑️ Modelo de Exclusão LGPD/GDPR
 

@@ -63,8 +63,10 @@ final class insights_test extends advanced_testcase {
      */
     private function record_access(int $cmid, int $userid): void {
         global $DB;
+        $courseid = (int)$DB->get_field('course_modules', 'course', ['id' => $cmid]);
         $DB->insert_record('local_resourcestats_user_views', (object)[
             'cmid'          => $cmid,
+            'courseid'        => $courseid,
             'userid'        => $userid,
             'viewcount'     => 1,
             'firstviewtime' => time(),

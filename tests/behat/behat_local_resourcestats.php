@@ -90,7 +90,7 @@ class behat_local_resourcestats extends behat_base {
 
         if ($isnewuser) {
             $DB->insert_record('local_resourcestats_user_views', (object) [
-                'cmid' => $cm->id, 'userid' => $user->id, 'viewcount' => $count,
+                'cmid' => $cm->id, 'courseid' => $cm->course, 'userid' => $user->id, 'viewcount' => $count,
                 'firstviewtime' => $now, 'lastviewtime' => $now,
             ]);
         } else {
@@ -110,7 +110,7 @@ class behat_local_resourcestats extends behat_base {
             $DB->update_record('local_resourcestats_views', $aggregate);
         } else {
             $DB->insert_record('local_resourcestats_views', (object) [
-                'cmid' => $cm->id, 'totalviews' => $count, 'uniqueviews' => 1,
+                'cmid' => $cm->id, 'courseid' => $cm->course, 'totalviews' => $count, 'uniqueviews' => 1,
                 'lastuserid' => $user->id, 'lastviewtime' => $now,
                 'deletedviews' => 0, 'deletedcount' => 0,
             ]);

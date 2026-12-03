@@ -15,7 +15,7 @@
 // along with Moodle.  If not, see <https://www.gnu.org/licenses/>.
 
 /**
- * Event observers and hook callbacks that keep the statistics tables up to date.
+ * Event observers that keep the statistics tables up to date.
  *
  * @package    local_resourcestats
  * @copyright  2026 Jean Lúcio
@@ -65,8 +65,8 @@ class observer {
             return;
         }
 
-        $isunique = self::record_student_view($cmid, $userid, $time);
-        self::record_module_view($cmid, $userid, $time, $isunique);
+        $isunique = self::record_student_view($cmid, $courseid, $userid, $time);
+        self::record_module_view($cmid, $courseid, $userid, $time, $isunique);
     }
 
     /**
@@ -76,19 +76,21 @@ class observer {
      * before it: two requests from the same student (a double click) can both find no row,
      * and only one of them may count as the student's first view.
      *
-     * @param int $cmid   Course module ID.
-     * @param int $userid Student user ID.
-     * @param int $time   Time of the view.
+     * @param int $cmid     Course module ID.
+     * @param int $courseid Course ID.
+     * @param int $userid   Student user ID.
+     * @param int $time     Time of the view.
      * @return bool True when this call created the student's row.
      * @throws \dml_exception
      */
-    private static function record_student_view(int $cmid, int $userid, int $time): bool {
+    private static function record_student_view(int $cmid, int $courseid, int $userid, int $time): bool {
         global $DB;
 
         $conditions = ['cmid' => $cmid, 'userid' => $userid];
         if (!$DB->record_exists('local_resourcestats_user_views', $conditions)) {
             $record = (object) [
                 'cmid'          => $cmid,
+                'courseid'      => $courseid,
                 'userid'        => $userid,
                 'viewcount'     => 1,
                 'firstviewtime' => $time,
@@ -119,18 +121,20 @@ class observer {
      * Counts one view in the module's aggregate row.
      *
      * @param int  $cmid     Course module ID.
+     * @param int  $courseid Course ID.
      * @param int  $userid   Student user ID.
      * @param int  $time     Time of the view.
      * @param bool $isunique Whether this was the student's first view of the module.
      * @throws \dml_exception
      */
-    private static function record_module_view(int $cmid, int $userid, int $time, bool $isunique): void {
+    private static function record_module_view(int $cmid, int $courseid, int $userid, int $time, bool $isunique): void {
         global $DB;
 
         $conditions = ['cmid' => $cmid];
         if (!$DB->record_exists('local_resourcestats_views', $conditions)) {
             $record = (object) [
                 'cmid'         => $cmid,
+                'courseid'     => $courseid,
                 'totalviews'   => 1,
                 'uniqueviews'  => (int) $isunique,
                 'lastuserid'   => $userid,
@@ -191,8 +195,8 @@ class observer {
      * are gone, which also makes them unreachable from the Privacy API: get_contexts_for_userid()
      * joins on {context} by cmid, and a deleted module has no context row left to match.
      *
-     * Only one module deleted on its own fires this event; a whole course is handled by
-     * before_course_deleted().
+     * Only one module deleted on its own fires this event; the modules of a whole course are
+     * handled by course_content_deleted().
      *
      * @param \core\event\course_module_deleted $event The triggered event.
      * @throws \dml_exception
@@ -206,26 +210,26 @@ class observer {
     }
 
     /**
-     * Removes the statistics of every module of a course that is about to be deleted.
+     * Removes the statistics of every module of a course whose contents were deleted.
      *
-     * remove_course_contents(), which delete_course() calls, deletes the course_modules rows
-     * itself and never fires course_module_deleted, so course_module_deleted() does not run for
-     * them. This hook is dispatched before that, while the course's modules still exist, so the
-     * delete can be limited to this course's rows instead of scanning both tables.
+     * remove_course_contents() deletes the course_modules rows and their contexts itself and
+     * never fires course_module_deleted, so course_module_deleted() does not run for them. It is
+     * called by delete_course() and by a restore that deletes the existing contents of the
+     * target course; the latter dispatches no hook, and this event, fired at the end of both, is
+     * the only signal they share. The modules are gone by then, which is why both tables store
+     * the course ID: the delete is limited to this course through its index.
      *
-     * Not covered: a restore that deletes the existing contents of the target course also calls
-     * remove_course_contents() but dispatches no hook, so those modules' rows stay behind.
+     * Without it the rows would stay behind for good, and out of reach of the Privacy API, whose
+     * context lookup joins on the module contexts that were just deleted.
      *
-     * @param \core_course\hook\before_course_deleted $hook The hook instance.
+     * @param \core\event\course_content_deleted $event The triggered event.
      * @throws \dml_exception
      */
-    public static function before_course_deleted(\core_course\hook\before_course_deleted $hook): void {
+    public static function course_content_deleted(\core\event\course_content_deleted $event): void {
         global $DB;
 
-        $where = 'cmid IN (SELECT cm.id FROM {course_modules} cm WHERE cm.course = :courseid)';
-        $params = ['courseid' => (int)$hook->course->id];
-
-        $DB->delete_records_select('local_resourcestats_user_views', $where, $params);
-        $DB->delete_records_select('local_resourcestats_views', $where, $params);
+        $courseid = (int)$event->objectid;
+        $DB->delete_records('local_resourcestats_user_views', ['courseid' => $courseid]);
+        $DB->delete_records('local_resourcestats_views', ['courseid' => $courseid]);
     }
 }

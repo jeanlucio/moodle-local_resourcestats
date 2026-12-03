@@ -67,8 +67,10 @@ final class controller_test extends advanced_testcase {
         ?int $lastviewts = null
     ): void {
         global $DB;
+        $courseid = (int)$DB->get_field('course_modules', 'course', ['id' => $cmid]);
         $DB->insert_record('local_resourcestats_views', (object) [
             'cmid'         => $cmid,
+            'courseid'       => $courseid,
             'totalviews'   => $totalviews,
             'uniqueviews'  => $uniqueviews,
             'lastuserid'   => null,
@@ -87,8 +89,10 @@ final class controller_test extends advanced_testcase {
      */
     private function insert_user_view(int $cmid, int $userid, int $viewcount = 1): void {
         global $DB;
+        $courseid = (int)$DB->get_field('course_modules', 'course', ['id' => $cmid]);
         $DB->insert_record('local_resourcestats_user_views', (object) [
             'cmid'          => $cmid,
+            'courseid'        => $courseid,
             'userid'        => $userid,
             'viewcount'     => $viewcount,
             'firstviewtime' => time(),
@@ -172,7 +176,7 @@ final class controller_test extends advanced_testcase {
         $gen->enrol_user($gen->create_user()->id, $this->course->id, 'student');
         $page = $gen->create_module('page', ['course' => $this->course->id]);
         $DB->insert_record('local_resourcestats_user_views', (object) [
-            'cmid' => $page->cmid, 'userid' => $teacher->id, 'viewcount' => 3,
+            'cmid' => $page->cmid, 'courseid' => $page->course, 'userid' => $teacher->id, 'viewcount' => 3,
             'firstviewtime' => time(), 'lastviewtime' => time(),
         ]);
 
@@ -465,7 +469,7 @@ final class controller_test extends advanced_testcase {
         $page = $generator->create_module('page', ['course' => $course->id, 'groupmode' => NOGROUPS]);
         $cm = get_coursemodule_from_instance('page', $page->id, $course->id, false, MUST_EXIST);
         $DB->insert_record('local_resourcestats_views', (object) [
-            'cmid' => $cm->id, 'totalviews' => 5, 'uniqueviews' => 3,
+            'cmid' => $cm->id, 'courseid' => $cm->course, 'totalviews' => 5, 'uniqueviews' => 3,
             'lastuserid' => null, 'lastviewtime' => time(),
             'deletedviews' => 0, 'deletedcount' => 0,
         ]);
@@ -553,16 +557,16 @@ final class controller_test extends advanced_testcase {
 
         $now = time();
         $DB->insert_record('local_resourcestats_user_views', (object) [
-            'cmid' => $cm->id, 'userid' => $ingroup->id, 'viewcount' => 3,
+            'cmid' => $cm->id, 'courseid' => $cm->course, 'userid' => $ingroup->id, 'viewcount' => 3,
             'firstviewtime' => $now - 200, 'lastviewtime' => $now - 100,
         ]);
         $DB->insert_record('local_resourcestats_user_views', (object) [
-            'cmid' => $cm->id, 'userid' => $outgroup->id, 'viewcount' => 9,
+            'cmid' => $cm->id, 'courseid' => $cm->course, 'userid' => $outgroup->id, 'viewcount' => 9,
             'firstviewtime' => $now - 300, 'lastviewtime' => $now - 10,
         ]);
         // The aggregate is course-wide: 12 views, last visitor is the out-of-group student.
         $DB->insert_record('local_resourcestats_views', (object) [
-            'cmid' => $cm->id, 'totalviews' => 12, 'uniqueviews' => 2,
+            'cmid' => $cm->id, 'courseid' => $cm->course, 'totalviews' => 12, 'uniqueviews' => 2,
             'lastuserid' => $outgroup->id, 'lastviewtime' => $now - 10,
             'deletedviews' => 0, 'deletedcount' => 0,
         ]);
@@ -608,11 +612,11 @@ final class controller_test extends advanced_testcase {
         $cm = get_coursemodule_from_instance('page', $page->id, $course->id, false, MUST_EXIST);
 
         $DB->insert_record('local_resourcestats_user_views', (object) [
-            'cmid' => $cm->id, 'userid' => $student->id, 'viewcount' => 4,
+            'cmid' => $cm->id, 'courseid' => $cm->course, 'userid' => $student->id, 'viewcount' => 4,
             'firstviewtime' => time(), 'lastviewtime' => time(),
         ]);
         $DB->insert_record('local_resourcestats_views', (object) [
-            'cmid' => $cm->id, 'totalviews' => 4, 'uniqueviews' => 1,
+            'cmid' => $cm->id, 'courseid' => $cm->course, 'totalviews' => 4, 'uniqueviews' => 1,
             'lastuserid' => $student->id, 'lastviewtime' => time(),
             'deletedviews' => 0, 'deletedcount' => 0,
         ]);
@@ -747,15 +751,15 @@ final class controller_test extends advanced_testcase {
 
         $now = time();
         $DB->insert_record('local_resourcestats_user_views', (object) [
-            'cmid' => $cm->id, 'userid' => $ingroup->id, 'viewcount' => 6,
+            'cmid' => $cm->id, 'courseid' => $cm->course, 'userid' => $ingroup->id, 'viewcount' => 6,
             'firstviewtime' => $now - 200, 'lastviewtime' => $now - 100,
         ]);
         $DB->insert_record('local_resourcestats_user_views', (object) [
-            'cmid' => $cm->id, 'userid' => $outgroup->id, 'viewcount' => 9,
+            'cmid' => $cm->id, 'courseid' => $cm->course, 'userid' => $outgroup->id, 'viewcount' => 9,
             'firstviewtime' => $now - 300, 'lastviewtime' => $now - 10,
         ]);
         $DB->insert_record('local_resourcestats_views', (object) [
-            'cmid' => $cm->id, 'totalviews' => 15, 'uniqueviews' => 2,
+            'cmid' => $cm->id, 'courseid' => $cm->course, 'totalviews' => 15, 'uniqueviews' => 2,
             'lastuserid' => $outgroup->id, 'lastviewtime' => $now - 10,
             'deletedviews' => 0, 'deletedcount' => 0,
         ]);
@@ -842,7 +846,7 @@ final class controller_test extends advanced_testcase {
         $firstviewtime = time() - 3600;
         $lastviewtime = time();
         $DB->insert_record('local_resourcestats_user_views', (object) [
-            'cmid' => $cm->id, 'userid' => $viewed->id, 'viewcount' => 7,
+            'cmid' => $cm->id, 'courseid' => $cm->course, 'userid' => $viewed->id, 'viewcount' => 7,
             'firstviewtime' => $firstviewtime, 'lastviewtime' => $lastviewtime,
         ]);
 

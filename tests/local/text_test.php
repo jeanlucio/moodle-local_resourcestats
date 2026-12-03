@@ -117,10 +117,11 @@ final class text_test extends advanced_testcase {
         $cm = get_fast_modinfo($course)->get_cm($page->cmid);
         $now = time();
         $DB->insert_record('local_resourcestats_user_views', (object) [
-            'cmid' => $cm->id, 'userid' => $student->id, 'viewcount' => 2, 'firstviewtime' => $now, 'lastviewtime' => $now,
+            'cmid' => $cm->id, 'courseid' => $cm->course, 'userid' => $student->id, 'viewcount' => 2,
+            'firstviewtime' => $now, 'lastviewtime' => $now,
         ]);
         $DB->insert_record('local_resourcestats_views', (object) [
-            'cmid' => $cm->id, 'totalviews' => 2, 'uniqueviews' => 1, 'lastviewtime' => $now,
+            'cmid' => $cm->id, 'courseid' => $cm->course, 'totalviews' => 2, 'uniqueviews' => 1, 'lastviewtime' => $now,
             'lastuserid' => $student->id, 'deletedviews' => 0, 'deletedcount' => 0,
         ]);
         $this->setAdminUser();

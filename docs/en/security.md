@@ -13,8 +13,10 @@
   restriction, scoped to the caller's own group whenever they lack
   `moodle/site:accessallgroups` — including when an individual activity overrides
   the course's own group mode
-* Instance and course deletion are observed: deleting a course module or an entire
-  course removes its statistics rows immediately, and only that course's rows
+* Instance and course deletion are observed: deleting a course module, an entire course,
+  or the contents of a course replaced by a restore removes their statistics rows
+  immediately, and only that course's rows, so no student data is left behind out of
+  reach of the Privacy API
 
 ### 🗑️ GDPR / LGPD Erasure Design
 

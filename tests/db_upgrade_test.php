@@ -52,6 +52,25 @@ final class db_upgrade_test extends advanced_testcase {
     }
 
     /**
+     * Fails a test that leaves the plugin's tables different from install.xml.
+     *
+     * The tests rebuild older schemas with DDL, which the test reset does not undo on MySQL and
+     * MariaDB; a table left behind would break every later test there and nowhere else.
+     */
+    #[\Override]
+    protected function tearDown(): void {
+        global $DB;
+
+        // Read before the reset, which must run even when the check fails.
+        $file = new \xmldb_file(__DIR__ . '/../db/install.xml');
+        $file->loadXMLStructure();
+        $differences = $DB->get_manager()->check_database_schema($file->getStructure(), ['extratables' => false]);
+
+        parent::tearDown();
+        $this->assertSame([], $differences);
+    }
+
+    /**
      * Lowers the plugin's own recorded version, exactly as it would be on a real site partway
      * through an upgrade, so the call below is a genuine step forward instead of a no-op
      * "downgrade" — upgrade_plugin_savepoint() refuses anything else.
@@ -74,13 +93,18 @@ final class db_upgrade_test extends advanced_testcase {
     }
 
     /**
-     * Rebuilds the schema as it was before step 2026120302: no courseid column in either table.
+     * Rebuilds the schema as it was before step 2026120302: no courseid column.
+     *
+     * DDL is not transactional on MySQL and MariaDB, so the test reset does not undo it there:
+     * every test that calls this must leave each table it names as install.xml defines it.
+     *
+     * @param string[] $tablenames Tables to change, both by default.
      */
-    private function drop_courseid(): void {
+    private function drop_courseid(array $tablenames = ['local_resourcestats_user_views', 'local_resourcestats_views']): void {
         global $DB;
 
         $dbman = $DB->get_manager();
-        foreach (['local_resourcestats_user_views', 'local_resourcestats_views'] as $tablename) {
+        foreach ($tablenames as $tablename) {
             $table = new xmldb_table($tablename);
             $dbman->drop_key($table, new xmldb_key('courseid', XMLDB_KEY_FOREIGN, ['courseid'], 'course', ['id']));
             $dbman->drop_field($table, new xmldb_field('courseid'));
@@ -261,7 +285,7 @@ final class db_upgrade_test extends advanced_testcase {
     public function test_add_courseid_can_run_again(): void {
         global $DB;
 
-        $this->drop_courseid();
+        $this->drop_courseid(['local_resourcestats_user_views']);
         $course = $this->getDataGenerator()->create_course();
         $page = $this->getDataGenerator()->create_module('page', ['course' => $course->id]);
         $user = $this->getDataGenerator()->create_user();

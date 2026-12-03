@@ -79,3 +79,18 @@
     white-space: nowrap;
     border: 0;
 }
+
+/* Moodle 4.5 ships Bootstrap 4, which has no fw-* or fst-* utilities: without these the table totals,
+   the view counts and the italic notes on the plugin's pages lose their style there. The values are
+   Bootstrap 5's own, so 5.x is unchanged. */
+.path-local-resourcestats .fw-bold {
+    font-weight: 700;
+}
+
+.path-local-resourcestats .fw-normal {
+    font-weight: 400;
+}
+
+.path-local-resourcestats .fst-italic {
+    font-style: italic;
+}

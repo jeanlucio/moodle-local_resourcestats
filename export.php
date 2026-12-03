@@ -29,11 +29,14 @@
 require(__DIR__ . '/../../config.php');
 
 use local_resourcestats\course_stats\controller as course_controller;
+use local_resourcestats\local\export_format;
 use local_resourcestats\view_stats\controller as activity_controller;
 
 $cmid     = optional_param('id', 0, PARAM_INT);
 $courseid = optional_param('courseid', 0, PARAM_INT);
 $format   = optional_param('format', 'csv', PARAM_ALPHANUMEXT);
+
+export_format::require_allowed($format);
 
 // Export is a read-only GET request; sesskey is intentionally omitted.
 
@@ -42,7 +45,7 @@ if ($cmid > 0) {
     $context = context_module::instance($cm->id);
 
     require_login($course, true, $cm);
-    require_capability('moodle/course:manageactivities', $context);
+    require_capability('local/resourcestats:view', $context);
 
     $controller = new activity_controller($cm, $context);
 } else if ($courseid > 0) {
@@ -50,7 +53,7 @@ if ($cmid > 0) {
     $context = context_course::instance($course->id);
 
     require_login($course);
-    require_capability('moodle/course:manageactivities', $context);
+    require_capability('local/resourcestats:view', $context);
 
     $controller = new course_controller($course, $context);
 } else {

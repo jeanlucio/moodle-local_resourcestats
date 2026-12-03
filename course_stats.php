@@ -35,7 +35,7 @@ $course  = $DB->get_record('course', ['id' => $courseid], '*', MUST_EXIST);
 $context = context_course::instance($course->id);
 
 require_login($course);
-require_capability('moodle/course:manageactivities', $context);
+require_capability('local/resourcestats:view', $context);
 
 $controller = new controller($course, $context, $sort, $dir, $page);
 

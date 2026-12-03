@@ -1,7 +1,13 @@
 # 🔐 Segurança e Conformidade
 
-* Controle de acesso baseado em capabilities (`moodle/course:manageactivities`)
-* Visualizações de professores e convidados nunca são registradas
+* Capability própria de leitura, `local/resourcestats:view` (marcada como risco a dados
+  pessoais), dada por padrão a professores editores, professores sem edição e gestores, como
+  nos relatórios de curso só de leitura do core; o administrador pode concedê-la ou retirá-la
+  sem mexer em quem edita o curso
+* Só estudantes são registrados: usuários matriculados com
+  `moodle/course:isincompletionreports`, a capability usada pelos relatórios de conclusão do
+  core. Visualizações de professores, gestores e visitantes nunca são registradas
+* As exportações aceitam só os formatos CSV e Excel oferecidos nas páginas
 * Proteção com `require_sesskey()` em todas as ações POST
 * Labels e subsections são excluídos (nunca disparam evento de visualização)
 * Sensível a grupos: toda superfície de exibição (badges na página do curso, visão
@@ -10,18 +16,16 @@
   não possui `moodle/site:accessallgroups` — inclusive quando uma atividade
   específica sobrescreve o modo de grupo do curso
 * Exclusão de instância e de curso são observadas: apagar um módulo ou um curso
-  inteiro remove imediatamente suas linhas de estatística, e qualquer linha
-  remanescente de antes desses observers existirem é varrida na próxima exclusão
-  de curso
+  inteiro remove imediatamente suas linhas de estatística, e só as daquele curso
 
 ### 🗑️ Modelo de Exclusão LGPD/GDPR
 
 A linha de acesso por estudante (`local_resourcestats_user_views`) é **deletada**, não
 anonimizada in loco, em pedidos de exclusão. O `viewcount` do estudante é transferido para
 as colunas agregadas do módulo (`deletedviews`, `deletedcount`) antes da remoção da linha,
-mantendo os totais do curso significativos sem reter nenhum dado identificável. Esse
-modelo também evita armazenar `userid` nulo em uma coluna de índice único, o que falharia
-no Microsoft SQL Server.
+mantendo os totais do curso significativos sem reter nenhum dado identificável. Por isso a
+coluna `userid` é NOT NULL e indexada, o que mantém rápidas as consultas por usuário da
+Privacy API.
 
 ### 🔒 Privacy API
 

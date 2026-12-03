@@ -52,7 +52,7 @@ use core_completion\activity_custom_completion;
  */
 class completion_stats {
     /** @var string Capability that defines whose completion the course tracks. */
-    const TRACKED_CAPABILITY = 'moodle/course:isincompletionreports';
+    const TRACKED_CAPABILITY = students::CAPABILITY;
 
     /**
      * Returns whether completion tracking is enabled for an activity.

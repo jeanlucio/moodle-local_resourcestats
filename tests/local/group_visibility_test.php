@@ -64,7 +64,7 @@ final class group_visibility_test extends advanced_testcase {
         $restrictedroleid = $generator->create_role(['shortname' => 'grouprestrictedteacher']);
         $generator->create_role_capability(
             $restrictedroleid,
-            ['moodle/course:manageactivities' => 'allow'],
+            ['local/resourcestats:view' => 'allow'],
             \context_system::instance()
         );
 

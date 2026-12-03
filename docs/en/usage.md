@@ -1,6 +1,6 @@
 # 📖 Usage
 
-After installation, the plugin records views in the background for **students only** (guests and teachers with `manageactivities` are never tracked).
+After installation, the plugin records views in the background for **students only** (enrolled users holding `moodle/course:isincompletionreports`; teachers, managers and guests are never tracked).
 
 **Teachers:**
 

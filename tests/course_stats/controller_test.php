@@ -33,6 +33,7 @@ use context_course;
  * @package    local_resourcestats
  * @covers     \local_resourcestats\course_stats\controller
  * @covers     \local_resourcestats\local\group_visibility
+ * @covers     \local_resourcestats\local\students
  */
 final class controller_test extends advanced_testcase {
     /** @var \stdClass Test course. */
@@ -138,6 +139,69 @@ final class controller_test extends advanced_testcase {
     }
 
     /**
+     * Runs get_rows_for_export() and returns its rows as a list.
+     *
+     * The real export receives the rows as a generator, so they stream into the download; a
+     * test needs them as an array to index and count them.
+     *
+     * @param \stdClass $course The course.
+     * @param context_course $context The course context.
+     * @return array Three-element array: [filename, columns, rows as a list].
+     */
+    private function export_course(\stdClass $course, context_course $context): array {
+        [$filename, $columns, $rows] = (new controller($course, $context))->get_rows_for_export();
+
+        $list = [];
+        foreach ($rows as $row) {
+            $list[] = $row;
+        }
+
+        return [$filename, $columns, $list];
+    }
+
+    /**
+     * A non-editing teacher is not a student: not counted in totalstudents and, for a view of
+     * theirs recorded before the plugin counted students only, not counted as an engaged viewer.
+     */
+    public function test_non_editing_teacher_is_not_counted(): void {
+        global $DB;
+
+        $gen = $this->getDataGenerator();
+        $teacher = $gen->create_user();
+        $gen->enrol_user($teacher->id, $this->course->id, 'teacher');
+        $gen->enrol_user($gen->create_user()->id, $this->course->id, 'student');
+        $page = $gen->create_module('page', ['course' => $this->course->id]);
+        $DB->insert_record('local_resourcestats_user_views', (object) [
+            'cmid' => $page->cmid, 'userid' => $teacher->id, 'viewcount' => 3,
+            'firstviewtime' => time(), 'lastviewtime' => time(),
+        ]);
+
+        $ctx = $this->get_context();
+
+        $this->assertEquals(1, $ctx['totalstudents']);
+        $this->assertEquals(0, $ctx['activities'][0]['engagementpct']);
+    }
+
+    /**
+     * The course export lists students only, and hands its rows over as a generator so that
+     * download_data() writes them one at a time instead of receiving them all at once.
+     */
+    public function test_export_streams_student_rows_only(): void {
+        $gen = $this->getDataGenerator();
+        $teacher = $gen->create_user();
+        $student = $gen->create_user();
+        $gen->enrol_user($teacher->id, $this->course->id, 'teacher');
+        $gen->enrol_user($student->id, $this->course->id, 'student');
+        $gen->create_module('page', ['course' => $this->course->id]);
+
+        [, , $rows] = (new controller($this->course, $this->context))->get_rows_for_export();
+        $this->assertInstanceOf(\Generator::class, $rows);
+
+        [, , $list] = $this->export_course($this->course, $this->context);
+        $this->assertSame([fullname($student)], array_column($list, 1));
+    }
+
+    /**
      * A course with no trackable activities returns hasactivities = false and an empty list.
      */
     public function test_no_trackable_activities_returns_empty_state(): void {
@@ -207,8 +271,8 @@ final class controller_test extends advanced_testcase {
     }
 
     /**
-     * Users enrolled as editing teachers (who have manageactivities) must not be counted
-     * in totalstudents.
+     * Users enrolled as editing teachers are not students and must not be counted in
+     * totalstudents.
      */
     public function test_teacher_excluded_from_total_students(): void {
         $gen = $this->getDataGenerator();
@@ -227,7 +291,7 @@ final class controller_test extends advanced_testcase {
      *
      * Regression guard for the N+1: a has_capability() call per enrolled user inside a
      * loop would make the query count grow with enrolment size; the batched
-     * get_enrolled_users(..., 'moodle/course:manageactivities') approach adds only a
+     * get_enrolled_users(..., students::CAPABILITY) approach adds only a
      * small constant number of queries regardless of how many students are enrolled.
      */
     public function test_get_students_does_not_scale_with_enrolment_count(): void {
@@ -345,7 +409,7 @@ final class controller_test extends advanced_testcase {
         $restrictedroleid = $generator->create_role(['shortname' => 'grouprestrictedteacher']);
         $generator->create_role_capability(
             $restrictedroleid,
-            ['moodle/course:manageactivities' => 'allow'],
+            ['local/resourcestats:view' => 'allow'],
             \context_system::instance()
         );
         $teacher = $generator->create_user();
@@ -389,7 +453,7 @@ final class controller_test extends advanced_testcase {
         $restrictedroleid = $generator->create_role(['shortname' => 'grouprestrictedteacher']);
         $generator->create_role_capability(
             $restrictedroleid,
-            ['moodle/course:manageactivities' => 'allow'],
+            ['local/resourcestats:view' => 'allow'],
             \context_system::instance()
         );
         $teacher = $generator->create_user();
@@ -472,7 +536,7 @@ final class controller_test extends advanced_testcase {
         $restrictedroleid = $generator->create_role(['shortname' => 'grouprestrictedteacher']);
         $generator->create_role_capability(
             $restrictedroleid,
-            ['moodle/course:manageactivities' => 'allow'],
+            ['local/resourcestats:view' => 'allow'],
             \context_system::instance()
         );
         $teacher = $generator->create_user();
@@ -531,7 +595,7 @@ final class controller_test extends advanced_testcase {
         $restrictedroleid = $generator->create_role(['shortname' => 'grouprestrictedteacher']);
         $generator->create_role_capability(
             $restrictedroleid,
-            ['moodle/course:manageactivities' => 'allow'],
+            ['local/resourcestats:view' => 'allow'],
             \context_system::instance()
         );
         $teacher = $generator->create_user();
@@ -589,7 +653,7 @@ final class controller_test extends advanced_testcase {
         $restrictedroleid = $generator->create_role(['shortname' => 'grouprestrictedteacher']);
         $generator->create_role_capability(
             $restrictedroleid,
-            ['moodle/course:manageactivities' => 'allow'],
+            ['local/resourcestats:view' => 'allow'],
             \context_system::instance()
         );
         $teacher = $generator->create_user();
@@ -599,7 +663,7 @@ final class controller_test extends advanced_testcase {
         $generator->create_module('page', ['course' => $course->id]);
 
         $this->setUser($teacher);
-        [, , $rows] = (new controller($course, $context))->get_rows_for_export();
+        [, , $rows] = $this->export_course($course, $context);
 
         $studentnames = array_column($rows, 1);
         $this->assertContains(fullname($ingroup), $studentnames);
@@ -669,7 +733,7 @@ final class controller_test extends advanced_testcase {
         $restrictedroleid = $generator->create_role(['shortname' => 'grouprestrictedteacher']);
         $generator->create_role_capability(
             $restrictedroleid,
-            ['moodle/course:manageactivities' => 'allow'],
+            ['local/resourcestats:view' => 'allow'],
             \context_system::instance()
         );
         $teacher = $generator->create_user();
@@ -738,7 +802,7 @@ final class controller_test extends advanced_testcase {
         $restrictedroleid = $generator->create_role(['shortname' => 'grouprestrictedteacher']);
         $generator->create_role_capability(
             $restrictedroleid,
-            ['moodle/course:manageactivities' => 'allow'],
+            ['local/resourcestats:view' => 'allow'],
             \context_system::instance()
         );
         $teacher = $generator->create_user();
@@ -748,7 +812,7 @@ final class controller_test extends advanced_testcase {
         $generator->create_module('page', ['course' => $course->id, 'groupmode' => SEPARATEGROUPS]);
 
         $this->setUser($teacher);
-        [, , $rows] = (new controller($course, $context))->get_rows_for_export();
+        [, , $rows] = $this->export_course($course, $context);
 
         $studentnames = array_column($rows, 1);
         $this->assertContains(fullname($ingroup), $studentnames);
@@ -782,7 +846,7 @@ final class controller_test extends advanced_testcase {
             'firstviewtime' => $firstviewtime, 'lastviewtime' => $lastviewtime,
         ]);
 
-        [, , $rows] = (new controller($this->course, $this->context))->get_rows_for_export();
+        [, , $rows] = $this->export_course($this->course, $this->context);
 
         $rowsbyname = [];
         foreach ($rows as $row) {
@@ -834,7 +898,7 @@ final class controller_test extends advanced_testcase {
             $generator->enrol_user($user->id, $course->id, 'student');
         }
         $roleid = $generator->create_role(['shortname' => 'observeronly']);
-        $observer = $generator->create_user(['firstname' => 'Observer', 'lastname' => 'Student']);
+        $observer = $generator->create_user(['firstname' => 'Observer', 'lastname' => 'Only']);
         $generator->enrol_user($observer->id, $course->id, $roleid);
 
         $modinfo = get_fast_modinfo($course);
@@ -858,7 +922,7 @@ final class controller_test extends advanced_testcase {
         $generator->enrol_user($teacher->id, $course->id, 'editingteacher');
         $this->setUser($teacher);
 
-        [, $columns, $rows] = (new controller($course, context_course::instance($course->id)))->get_rows_for_export();
+        [, $columns, $rows] = $this->export_course($course, context_course::instance($course->id));
 
         $this->assertSame(
             [
@@ -876,12 +940,12 @@ final class controller_test extends advanced_testcase {
         $yes = get_string('yes');
         $no = get_string('no');
         $dash = "\u{2014}";
-        $nottracked = get_string('completion_state_nottracked', 'local_resourcestats');
 
         $this->assertSame([$yes, $yes], $cells['Graded with pass mark'][fullname($passer)]);
         $this->assertSame([$no, $no], $cells['Graded with pass mark'][fullname($failer)]);
         $this->assertSame([$no, $no], $cells['Graded with pass mark'][fullname($idler)]);
-        $this->assertSame([$nottracked, $dash], $cells['Graded with pass mark'][fullname($observer)]);
+        // A role without moodle/course:isincompletionreports is not a student at all.
+        $this->assertArrayNotHasKey(fullname($observer), $cells['Graded with pass mark']);
 
         $this->assertSame([$yes, $dash], $cells['Manual completion'][fullname($passer)]);
         $this->assertSame([$no, $dash], $cells['Manual completion'][fullname($idler)]);
@@ -904,7 +968,7 @@ final class controller_test extends advanced_testcase {
      * rather than erroring on a missing activity to iterate.
      */
     public function test_export_with_no_trackable_activities_returns_empty_rows(): void {
-        [$filename, $columns, $rows] = (new controller($this->course, $this->context))->get_rows_for_export();
+        [$filename, $columns, $rows] = $this->export_course($this->course, $this->context);
 
         $this->assertStringStartsWith('resourcestats_course_', $filename);
         $this->assertNotEmpty($columns);

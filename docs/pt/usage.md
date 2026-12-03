@@ -1,6 +1,6 @@
 # 📖 Como Usar
 
-Após a instalação, o plugin registra acessos em segundo plano apenas para **estudantes** (convidados e professores com `manageactivities` nunca são contados).
+Após a instalação, o plugin registra acessos em segundo plano apenas para **estudantes** (usuários matriculados com `moodle/course:isincompletionreports`; professores, gestores e visitantes nunca são contados).
 
 **Professores:**
 

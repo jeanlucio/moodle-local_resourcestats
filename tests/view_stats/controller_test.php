@@ -33,6 +33,7 @@ use local_resourcestats\view_stats\controller;
  * @package    local_resourcestats
  * @covers     \local_resourcestats\view_stats\controller
  * @covers     \local_resourcestats\local\group_visibility
+ * @covers     \local_resourcestats\local\students
  */
 final class controller_test extends advanced_testcase {
     /** @var \stdClass Test course. */
@@ -67,13 +68,13 @@ final class controller_test extends advanced_testcase {
     /**
      * Inserts a row directly into local_resourcestats_user_views for testing.
      *
-     * @param int|null $userid     User ID; null only for legacy direct-insert testing.
+     * @param int      $userid     User ID.
      * @param int      $viewcount  Number of accesses.
      * @param int|null $firsttime  Timestamp of first access.
      * @param int|null $lasttime   Timestamp of last access.
      */
     private function insert_user_view(
-        ?int $userid,
+        int $userid,
         int $viewcount = 1,
         ?int $firsttime = null,
         ?int $lasttime = null
@@ -316,7 +317,7 @@ final class controller_test extends advanced_testcase {
      *
      * Regression guard for the N+1: a has_capability() call per enrolled user inside a
      * loop would make the query count grow with enrolment size; the batched
-     * get_enrolled_users(..., 'moodle/course:manageactivities') approach adds only a
+     * get_enrolled_users(..., students::CAPABILITY) approach adds only a
      * small constant number of queries regardless of how many students are enrolled.
      */
     public function test_build_student_rows_does_not_scale_with_enrolment_count(): void {
@@ -411,7 +412,7 @@ final class controller_test extends advanced_testcase {
 
     /**
      * Builds a course forced into separate groups mode, with a role that has
-     * moodle/course:manageactivities but not moodle/site:accessallgroups.
+     * local/resourcestats:view but not moodle/site:accessallgroups.
      *
      * @return array Four-element array: [$course, $cm, $context, $restrictedroleid].
      */
@@ -430,7 +431,7 @@ final class controller_test extends advanced_testcase {
         $restrictedroleid = $generator->create_role(['shortname' => 'grouprestrictedteacher']);
         $generator->create_role_capability(
             $restrictedroleid,
-            ['moodle/course:manageactivities' => 'allow'],
+            ['local/resourcestats:view' => 'allow'],
             \context_system::instance()
         );
 
@@ -697,10 +698,10 @@ final class controller_test extends advanced_testcase {
     }
 
     /**
-     * A student the course does not track for completion is reported as untracked, never as
-     * "not completed": the latter would assert something false about that person.
+     * A user enrolled with a role that lacks moodle/course:isincompletionreports is not a
+     * student, so they are not listed at all, even on an activity with completion tracking.
      */
-    public function test_untracked_student_is_not_reported_as_incomplete(): void {
+    public function test_user_without_student_capability_is_not_listed(): void {
         global $CFG;
         require_once($CFG->libdir . '/completionlib.php');
 
@@ -711,29 +712,49 @@ final class controller_test extends advanced_testcase {
             'completion' => COMPLETION_TRACKING_MANUAL,
         ]);
 
-        // A role that appears in the student list but is never counted in completion reports:
-        // it has neither manageactivities nor moodle/course:isincompletionreports.
         $roleid = $generator->create_role(['shortname' => 'observeronly']);
-        $observer = $generator->create_user(['firstname' => 'Observer', 'lastname' => 'Student']);
+        $observer = $generator->create_user(['firstname' => 'Observer', 'lastname' => 'Only']);
         $generator->enrol_user($observer->id, $course->id, $roleid);
+        $student = $generator->create_user();
+        $generator->enrol_user($student->id, $course->id, 'student');
 
         $teacher = $generator->create_user();
         $generator->enrol_user($teacher->id, $course->id, 'editingteacher');
         $this->setUser($teacher);
 
         $cm = get_fast_modinfo($course)->get_cm($page->cmid);
-        $controller = new controller($cm, \context_module::instance($page->cmid));
-        $context = $controller->get_template_context();
+        $context = (new controller($cm, \context_module::instance($page->cmid)))->get_template_context();
 
-        $byname = [];
-        foreach ($context['students'] as $student) {
-            $byname[$student['fullname']] = $student['completed'];
-        }
+        $this->assertSame([fullname($student)], array_column($context['students'], 'fullname'));
+    }
 
-        $this->assertSame(
-            get_string('completion_state_nottracked', 'local_resourcestats'),
-            $byname[fullname($observer)]
-        );
+    /**
+     * A non-editing teacher's views recorded before the plugin counted students only are
+     * neither listed nor shown as a deleted student's views: the teacher is still enrolled.
+     */
+    public function test_non_editing_teacher_views_are_neither_listed_nor_deleted(): void {
+        $teacher = $this->getDataGenerator()->create_user();
+        $this->getDataGenerator()->enrol_user($teacher->id, $this->course->id, 'teacher');
+        $this->insert_user_view($teacher->id, 4);
+
+        $ctx = $this->get_context();
+
+        $this->assertEmpty($ctx['students']);
+        $this->assertFalse($ctx['hasdeletedrow']);
+    }
+
+    /**
+     * A user who viewed the activity and was then unenrolled is still shown in the deleted row.
+     */
+    public function test_unenrolled_user_views_shown_as_deleted_row(): void {
+        $student = $this->getDataGenerator()->create_user();
+        $this->insert_user_view($student->id, 2);
+
+        $ctx = $this->get_context();
+
+        $this->assertEmpty($ctx['students']);
+        $this->assertTrue($ctx['hasdeletedrow']);
+        $this->assertEquals(2, $ctx['deletedrow']['viewcount']);
     }
 
     /**

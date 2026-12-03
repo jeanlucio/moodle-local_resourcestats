@@ -28,6 +28,7 @@ use context_course;
 use context_module;
 use local_resourcestats\local\completion_stats;
 use local_resourcestats\local\group_visibility;
+use local_resourcestats\local\students;
 use local_resourcestats\local\text;
 use moodle_url;
 
@@ -121,18 +122,15 @@ class controller {
     /**
      * Builds the list of student rows, sorted according to constructor params.
      *
-     * Students with no access appear with viewcount = 0. Teachers and managers
-     * (anyone holding moodle/course:manageactivities) are excluded, mirroring
-     * the same filter applied in observer.php when recording views.
+     * Students with no access appear with viewcount = 0. Only students as local\\students
+     * defines them are listed, the same population observer.php records.
      *
      * View records for users no longer enrolled (e.g. soft-deleted accounts) are
      * returned as orphan totals so the caller can include them in the deleted row.
      * Students outside the caller's visible groups (separate groups mode without
-     * moodle/site:accessallgroups) are excluded entirely, not counted as orphans.
-     *
-     * The manageactivities-holding subset is fetched in one batched query rather than
-     * calling has_capability() per enrolled user, which would run one role-lookup query
-     * per user for a course with N enrolments.
+     * moodle/site:accessallgroups) are excluded entirely, not counted as orphans, and so
+     * are rows of users still enrolled without being students (a non-editing teacher's
+     * views recorded before the plugin counted students only).
      *
      * @return array Three-element array [$rows, $orphanviews, $orphancount]:
      *               $rows is the indexed array of active student rows; $orphanviews
@@ -145,16 +143,13 @@ class controller {
 
         $coursecontext = context_course::instance($this->cm->course);
 
-        $enrolledusers = get_enrolled_users(
+        $allstudentids = students::get_all(
             $coursecontext,
-            '',
+            students::NAME_FIELDS,
             0,
-            'u.id, u.firstname, u.lastname, u.firstnamephonetic, u.lastnamephonetic, u.middlename, u.alternatename',
             'u.lastname ASC, u.firstname ASC'
         );
-
-        $privileged = get_enrolled_users($coursecontext, 'moodle/course:manageactivities', 0, 'u.id');
-        $allstudentids = array_diff_key($enrolledusers, $privileged);
+        $enrolledids = get_enrolled_users($coursecontext, '', 0, 'u.id');
 
         $studentids = group_visibility::restrict_students_by_activity(
             $allstudentids,
@@ -171,7 +166,7 @@ class controller {
         foreach ($allviewrows as $vrow) {
             if (isset($studentids[$vrow->userid])) {
                 $viewsbyuser[$vrow->userid] = $vrow;
-            } else if (!isset($allstudentids[$vrow->userid])) {
+            } else if (!isset($enrolledids[$vrow->userid])) {
                 // Genuinely unenrolled/deleted, not merely outside the caller's visible groups.
                 $orphanviews += (int)$vrow->viewcount;
                 $orphancount++;

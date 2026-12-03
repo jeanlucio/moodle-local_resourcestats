@@ -1,7 +1,11 @@
 # 🔐 Security & Compliance
 
-* Capability-based access control (`moodle/course:manageactivities`)
-* No teacher or guest views are ever recorded
+* Its own read capability, `local/resourcestats:view` (marked as personal-data risk), held by
+  editing teachers, non-editing teachers and managers by default, like core's read-only course
+  reports; administrators can grant or withdraw it without touching who edits the course
+* Only students are recorded: enrolled users holding `moodle/course:isincompletionreports`, the
+  capability core's completion reports use. Teacher, manager and guest views are never recorded
+* Exports accept only the CSV and Excel formats the pages link to
 * `require_sesskey()` protection on all POST actions
 * Labels and subsections are excluded (they never fire a view event)
 * Group-aware: every display surface (course-view badges, the course overview, the
@@ -10,17 +14,15 @@
   `moodle/site:accessallgroups` — including when an individual activity overrides
   the course's own group mode
 * Instance and course deletion are observed: deleting a course module or an entire
-  course purges its statistics rows immediately, and any row left over from before
-  these observers existed is swept up the next time a course is deleted
+  course removes its statistics rows immediately, and only that course's rows
 
 ### 🗑️ GDPR / LGPD Erasure Design
 
 A student's per-row access data (`local_resourcestats_user_views`) is **deleted**, not
 anonymised in place, on right-to-erasure requests. Their `viewcount` is transferred into
 the module's aggregate columns (`deletedviews`, `deletedcount`) before the row is removed,
-so course-wide totals stay meaningful without retaining any identifying data. This design
-also avoids storing a nullable `userid` in a unique-indexed column, which would fail on
-Microsoft SQL Server.
+so course-wide totals stay meaningful without retaining any identifying data. The `userid`
+column is therefore NOT NULL and indexed, which keeps the Privacy API's lookups by user fast.
 
 ### 🔒 Privacy API
 

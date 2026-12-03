@@ -32,6 +32,7 @@ use local_resourcestats\observer;
  *
  * @package    local_resourcestats
  * @covers     \local_resourcestats\observer
+ * @covers     \local_resourcestats\local\students
  */
 final class observer_test extends advanced_testcase {
     /** @var \stdClass Test course. */
@@ -97,11 +98,60 @@ final class observer_test extends advanced_testcase {
     }
 
     /**
-     * Users with manageactivities capability (teachers, managers) must never be tracked.
+     * An editing teacher is not a student and must never be tracked.
      */
     public function test_teacher_is_skipped(): void {
         global $DB;
         $this->view_module($this->teacher);
+        $this->assertFalse(
+            $DB->record_exists('local_resourcestats_views', ['cmid' => $this->cm->id])
+        );
+    }
+
+    /**
+     * A non-editing teacher has no moodle/course:isincompletionreports either, so they are not
+     * tracked, although they cannot manage activities.
+     */
+    public function test_non_editing_teacher_is_skipped(): void {
+        global $DB;
+        $nonediting = $this->getDataGenerator()->create_user();
+        $this->getDataGenerator()->enrol_user($nonediting->id, $this->course->id, 'teacher');
+
+        $this->view_module($nonediting);
+
+        $this->assertFalse(
+            $DB->record_exists('local_resourcestats_views', ['cmid' => $this->cm->id])
+        );
+    }
+
+    /**
+     * An administrator enrolled as a teacher must not count as a student through the
+     * administrator's implicit permission to do anything.
+     */
+    public function test_administrator_enrolled_as_teacher_is_skipped(): void {
+        global $DB;
+        $admin = get_admin();
+        $this->getDataGenerator()->enrol_user($admin->id, $this->course->id, 'editingteacher');
+
+        $this->view_module($admin);
+
+        $this->assertFalse(
+            $DB->record_exists('local_resourcestats_views', ['cmid' => $this->cm->id])
+        );
+    }
+
+    /**
+     * A user holding the student role through a category assignment, without being enrolled in
+     * the course, is not one of its students.
+     */
+    public function test_student_role_without_enrolment_is_skipped(): void {
+        global $DB;
+        $user = $this->getDataGenerator()->create_user();
+        $studentroleid = $DB->get_field('role', 'id', ['shortname' => 'student'], MUST_EXIST);
+        role_assign($studentroleid, $user->id, \context_coursecat::instance($this->course->category)->id);
+
+        $this->view_module($user);
+
         $this->assertFalse(
             $DB->record_exists('local_resourcestats_views', ['cmid' => $this->cm->id])
         );
@@ -311,7 +361,7 @@ final class observer_test extends advanced_testcase {
 
     /**
      * Deleting an entire course via the real core API must remove statistics rows for
-     * every module it contained.
+     * every module it contained, although core fires no course_module_deleted for them.
      */
     public function test_delete_course_removes_statistics_rows(): void {
         global $DB;
@@ -326,17 +376,20 @@ final class observer_test extends advanced_testcase {
     }
 
     /**
-     * course_deleted acts as a safety net: a row already orphaned by cause other than the
-     * course_module_deleted observer (e.g. data left over from before these observers
-     * existed) must also be purged when any course is deleted afterwards.
+     * Deleting a course removes only that course's rows: another course's statistics, and a
+     * row orphaned some other way, are left alone (no purge of the whole table runs).
      */
-    public function test_course_deleted_purges_preexisting_orphans(): void {
+    public function test_delete_course_leaves_other_rows_alone(): void {
         global $DB;
 
-        $DB->insert_record('local_resourcestats_user_views', (object) [
-            'cmid' => 999999, 'userid' => $this->student->id, 'viewcount' => 5,
-            'firstviewtime' => time(), 'lastviewtime' => time(),
-        ]);
+        $generator = $this->getDataGenerator();
+        $othercourse = $generator->create_course();
+        $otherpage = $generator->create_module('page', ['course' => $othercourse->id]);
+        $generator->enrol_user($this->student->id, $othercourse->id, 'student');
+        $othercm = get_coursemodule_from_instance('page', $otherpage->id, $othercourse->id, false, MUST_EXIST);
+        $this->view_module($this->student, $othercm);
+        $this->view_module($this->student);
+
         $DB->insert_record('local_resourcestats_views', (object) [
             'cmid' => 999999, 'totalviews' => 5, 'uniqueviews' => 1,
             'lastuserid' => $this->student->id, 'lastviewtime' => time(),
@@ -345,8 +398,10 @@ final class observer_test extends advanced_testcase {
 
         delete_course($this->course, false);
 
-        $this->assertFalse($DB->record_exists('local_resourcestats_user_views', ['cmid' => 999999]));
-        $this->assertFalse($DB->record_exists('local_resourcestats_views', ['cmid' => 999999]));
+        $this->assertFalse($DB->record_exists('local_resourcestats_user_views', ['cmid' => $this->cm->id]));
+        $this->assertTrue($DB->record_exists('local_resourcestats_user_views', ['cmid' => $othercm->id]));
+        $this->assertTrue($DB->record_exists('local_resourcestats_views', ['cmid' => $othercm->id]));
+        $this->assertTrue($DB->record_exists('local_resourcestats_views', ['cmid' => 999999]));
     }
 
     /**

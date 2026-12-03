@@ -26,7 +26,7 @@
  * Extends the course navigation to add the Statistics and Preferences links.
  *
  * Both links appear in the course secondary navigation (tab bar / "Mais" overflow)
- * and are visible only to users with the manageactivities capability.
+ * and are visible only to users with local/resourcestats:view.
  *
  * @param navigation_node $navigation The course navigation node.
  * @param stdClass        $course     The current course.
@@ -37,7 +37,7 @@ function local_resourcestats_extend_navigation_course(
     stdClass $course,
     context_course $context
 ): void {
-    if (!has_capability('moodle/course:manageactivities', $context)) {
+    if (!has_capability('local/resourcestats:view', $context)) {
         return;
     }
 
@@ -66,8 +66,8 @@ function local_resourcestats_extend_settings_navigation(settings_navigation $set
         return;
     }
 
-    // Only users capable of managing activities can see the tab.
-    if (!has_capability('moodle/course:manageactivities', $context, $USER->id)) {
+    // Only users who may see the statistics get the tab.
+    if (!has_capability('local/resourcestats:view', $context, $USER->id)) {
         return;
     }
 

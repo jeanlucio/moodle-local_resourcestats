@@ -27,6 +27,7 @@ namespace local_resourcestats\course_stats;
 use context_course;
 use local_resourcestats\local\completion_stats;
 use local_resourcestats\local\group_visibility;
+use local_resourcestats\local\students;
 use local_resourcestats\local\text;
 use moodle_url;
 
@@ -99,29 +100,15 @@ class controller {
     }
 
     /**
-     * Returns every enrolled student, excluding anyone with the manageactivities
-     * capability. Not scoped by group — callers apply their own group scoping on top.
-     *
-     * Fetches the manageactivities-holding subset in one batched query rather than
-     * calling has_capability() per enrolled user, which would run one role-lookup
-     * query per user for a course with N enrolments.
+     * Returns every student of the course (see local\\students). Not scoped by group —
+     * callers apply their own group scoping on top.
      *
      * @return \stdClass[] Indexed by userid.
      * @throws \coding_exception
      * @throws \dml_exception
      */
     private function get_all_students(): array {
-        $enrolled = get_enrolled_users(
-            $this->context,
-            '',
-            0,
-            'u.id, u.firstname, u.lastname, u.firstnamephonetic, u.lastnamephonetic, u.middlename, u.alternatename',
-            'u.lastname ASC, u.firstname ASC'
-        );
-
-        $privileged = get_enrolled_users($this->context, 'moodle/course:manageactivities', 0, 'u.id');
-
-        return array_diff_key($enrolled, $privileged);
+        return students::get_all($this->context, students::NAME_FIELDS, 0, 'u.lastname ASC, u.firstname ASC');
     }
 
     /**
@@ -232,10 +219,8 @@ class controller {
         if (!empty($unrestrictedcmids)) {
             [$insql, $inparams] = $DB->get_in_or_equal($unrestrictedcmids, SQL_PARAMS_NAMED, 'cm');
             [$viewerinsql, $viewerinparams] = $DB->get_in_or_equal($unrestrictedcmids, SQL_PARAMS_NAMED, 'vcm');
-            // Same population as get_all_students(): every enrolment, active or not, minus the
-            // manageactivities holders.
-            [$enrolledsql, $enrolledparams] = get_enrolled_sql($this->context);
-            [$privilegedsql, $privilegedparams] = get_enrolled_sql($this->context, 'moodle/course:manageactivities');
+            // Same population as get_all_students().
+            [$studentsql, $studentparams] = students::get_sql($this->context);
             $sql = "SELECT cm.id AS cmid, m.name AS modtype,
                            COALESCE(v.totalviews, 0) AS totalviews,
                            COALESCE(v.uniqueviews, 0) AS uniqueviews,
@@ -247,13 +232,12 @@ class controller {
                  LEFT JOIN (
                                SELECT uv.cmid, COUNT(1) AS viewers
                                  FROM {local_resourcestats_user_views} uv
-                                 JOIN ($enrolledsql) eu ON eu.id = uv.userid
+                                 JOIN ($studentsql) eu ON eu.id = uv.userid
                                 WHERE uv.cmid $viewerinsql
-                                  AND uv.userid NOT IN ($privilegedsql)
                              GROUP BY uv.cmid
                            ) ev ON ev.cmid = cm.id
                      WHERE cm.id $insql";
-            $params = array_merge($inparams, $viewerinparams, $enrolledparams, $privilegedparams);
+            $params = array_merge($inparams, $viewerinparams, $studentparams);
             foreach ($DB->get_records_sql($sql, $params) as $row) {
                 $row->_denominator = count($allstudents);
                 $row->_engagementviewers = (int)$row->enrolledviewers;
@@ -270,7 +254,7 @@ class controller {
 
             $groupmemberids = [];
             if (!empty($groupids)) {
-                $groupmembers   = get_enrolled_users($this->context, '', $groupids, 'u.id');
+                $groupmembers   = students::get_all($this->context, 'u.id', $groupids);
                 $groupmemberids = array_keys($groupmembers);
             }
 
@@ -305,8 +289,8 @@ class controller {
                   GROUP BY cm.id, m.name";
             foreach ($DB->get_records_sql($sql, $params) as $row) {
                 $row->_denominator = $bucketdenominator;
-                // Group members are enrolled by construction, and an erased student's row is
-                // gone, so the displayed unique count already is the enrolled one here.
+                // Group members are students by construction, and an erased student's row is
+                // gone, so the displayed unique count already is the students' one here.
                 $row->_engagementviewers = (int)$row->uniqueviews;
                 $row->_coursewide = false;
                 $rowsbycmid[$row->cmid] = $row;
@@ -537,7 +521,7 @@ class controller {
     }
 
     /**
-     * Returns export data covering all enrolled students across all trackable activities.
+     * Returns export data covering all students across all trackable activities.
      *
      * One row per (student, activity) combination. Students with no access have viewcount = 0.
      *
@@ -547,13 +531,12 @@ class controller {
      * course's group mode to separate groups and the student is outside the caller's own
      * group for it.
      *
-     * @return array Three-element array: [filename, columns, datarows].
+     * @return array Three-element array: [filename, columns, datarows]; datarows is iterable,
+     *               produced one row at a time (see generate_export_rows()).
      * @throws \dml_exception
      * @throws \coding_exception
      */
     public function get_rows_for_export(): array {
-        global $DB;
-
         $allstudents = $this->get_all_students();
         $students    = $this->get_students($allstudents);
         $cmids       = $this->get_trackable_cmids();
@@ -568,33 +551,63 @@ class controller {
             get_string('completion_state_passed', 'local_resourcestats'),
         ];
 
+        $filename = 'resourcestats_course_' . clean_filename($this->course->shortname) . '_' . date('Ymd');
+
         if (empty($cmids) || empty($students)) {
-            $filename = 'resourcestats_course_' . clean_filename($this->course->shortname) . '_' . date('Ymd');
             return [$filename, $columns, []];
         }
 
+        return [$filename, $columns, $this->generate_export_rows($cmids, $students)];
+    }
+
+    /**
+     * Yields the export rows of get_rows_for_export(), one at a time.
+     *
+     * The export has one row per student per activity, so a large course reaches hundreds of
+     * thousands of rows. \core\dataformat::download_data() accepts any iterable and writes each
+     * row as it arrives, so the rows are never held in memory together; only the view counts
+     * and timestamps are, and only for the students who opened each activity.
+     *
+     * The body runs when download_data() starts iterating, after the response headers.
+     *
+     * @param int[] $cmids Trackable course module IDs, in course order.
+     * @param \stdClass[] $students Students visible to the caller at course level, by user ID.
+     * @return \Generator Rows of seven cells, matching the columns of get_rows_for_export().
+     * @throws \dml_exception
+     * @throws \coding_exception
+     */
+    private function generate_export_rows(array $cmids, array $students): \Generator {
+        global $DB;
+
         [$insql, $inparams] = $DB->get_in_or_equal($cmids, SQL_PARAMS_NAMED, 'cm');
+        $viewrows = $DB->get_recordset_select(
+            'local_resourcestats_user_views',
+            "cmid $insql",
+            $inparams,
+            '',
+            'id, cmid, userid, viewcount, firstviewtime, lastviewtime'
+        );
 
-        $sql = "SELECT uv.id, uv.cmid, uv.userid, uv.viewcount, uv.firstviewtime, uv.lastviewtime
-                  FROM {local_resourcestats_user_views} uv
-                 WHERE uv.cmid $insql";
-
-        $viewrows = $DB->get_records_sql($sql, $inparams);
-
+        // Each student's view count, first view time and last view time, by module and by user.
         $viewsindex = [];
         foreach ($viewrows as $vrow) {
-            $viewsindex[$vrow->cmid][$vrow->userid] = $vrow;
+            $viewsindex[(int)$vrow->cmid][(int)$vrow->userid] = [
+                (int)$vrow->viewcount,
+                (int)$vrow->firstviewtime,
+                (int)$vrow->lastviewtime,
+            ];
         }
+        $viewrows->close();
 
         $modinfo       = get_fast_modinfo($this->course);
         $never         = get_string('never', 'local_resourcestats');
         $groupidscache = [];
         $enrolledcache = [];
+        $names         = array_map(fn(\stdClass $user): string => fullname($user), $students);
 
         $completionstates = completion_stats::get_user_states($cmids);
         $trackedusers     = completion_stats::get_tracked_userids($this->context);
 
-        $rows = [];
         foreach ($cmids as $cmid) {
             $cm           = $modinfo->get_cm($cmid);
             $activityname = text::plain($cm->name, $this->context);
@@ -609,8 +622,8 @@ class controller {
                 $enrolledcache
             );
 
-            foreach ($cmstudents as $userid => $user) {
-                $vrow = $viewsindex[$cmid][$userid] ?? null;
+            foreach (array_keys($cmstudents) as $userid) {
+                [$viewcount, $firstviewtime, $lastviewtime] = $viewsindex[$cmid][$userid] ?? [0, 0, 0];
 
                 $completioncells = ['', ''];
                 if ($hascompletion) {
@@ -621,20 +634,16 @@ class controller {
                     );
                 }
 
-                $rows[] = [
+                yield [
                     $activityname,
-                    fullname($user),
-                    $vrow ? (int)$vrow->viewcount : 0,
-                    ($vrow && $vrow->firstviewtime) ? userdate($vrow->firstviewtime) : $never,
-                    ($vrow && $vrow->lastviewtime) ? userdate($vrow->lastviewtime) : $never,
+                    $names[$userid],
+                    $viewcount,
+                    $firstviewtime ? userdate($firstviewtime) : $never,
+                    $lastviewtime ? userdate($lastviewtime) : $never,
                     ...$completioncells,
                 ];
             }
         }
-
-        $filename = 'resourcestats_course_' . clean_filename($this->course->shortname) . '_' . date('Ymd');
-
-        return [$filename, $columns, $rows];
     }
 
     /**

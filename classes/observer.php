@@ -15,7 +15,7 @@
 // along with Moodle.  If not, see <https://www.gnu.org/licenses/>.
 
 /**
- * Event observer for module views.
+ * Event observers and hook callbacks that keep the statistics tables up to date.
  *
  * @package    local_resourcestats
  * @copyright  2026 Jean Lúcio
@@ -25,6 +25,7 @@
 namespace local_resourcestats;
 
 use context_course;
+use local_resourcestats\local\students;
 use stdClass;
 
 /**
@@ -36,8 +37,8 @@ class observer {
     /**
      * Handles the course_module_viewed event to update view statistics.
      *
-     * Skips guest users and any user who holds the manageactivities
-     * capability at the course level (teachers, managers, admins).
+     * Records only students as local\students defines them; teachers, managers, guests and
+     * users reaching the course through guest access are skipped.
      * Tracks both total accesses and distinct-student (unique) views.
      *
      * @param \core\event\base $event The triggered event.
@@ -60,7 +61,7 @@ class observer {
             return;
         }
 
-        if (has_capability('moodle/course:manageactivities', $coursecontext, $userid)) {
+        if (!students::is_student($coursecontext, (int)$userid)) {
             return;
         }
 
@@ -190,6 +191,9 @@ class observer {
      * are gone, which also makes them unreachable from the Privacy API: get_contexts_for_userid()
      * joins on {context} by cmid, and a deleted module has no context row left to match.
      *
+     * Only one module deleted on its own fires this event; a whole course is handled by
+     * before_course_deleted().
+     *
      * @param \core\event\course_module_deleted $event The triggered event.
      * @throws \dml_exception
      */
@@ -202,32 +206,26 @@ class observer {
     }
 
     /**
-     * Handles the course_deleted event as a safety net against orphaned statistics.
+     * Removes the statistics of every module of a course that is about to be deleted.
      *
-     * Deleting a course normally deletes each of its modules first, which already triggers
-     * course_module_deleted for every cmid. This purges any row left behind regardless of
-     * cause (a partially-failed course deletion, or data that predates these observers).
+     * remove_course_contents(), which delete_course() calls, deletes the course_modules rows
+     * itself and never fires course_module_deleted, so course_module_deleted() does not run for
+     * them. This hook is dispatched before that, while the course's modules still exist, so the
+     * delete can be limited to this course's rows instead of scanning both tables.
      *
-     * @param \core\event\course_deleted $event The triggered event.
+     * Not covered: a restore that deletes the existing contents of the target course also calls
+     * remove_course_contents() but dispatches no hook, so those modules' rows stay behind.
+     *
+     * @param \core_course\hook\before_course_deleted $hook The hook instance.
      * @throws \dml_exception
      */
-    public static function course_deleted(\core\event\course_deleted $event): void {
-        self::purge_orphaned_rows();
-    }
-
-    /**
-     * Deletes statistics rows whose course module no longer exists.
-     *
-     * Shared between the course_deleted observer and the upgrade step that cleans up rows
-     * orphaned before these observers existed.
-     *
-     * @throws \dml_exception
-     */
-    public static function purge_orphaned_rows(): void {
+    public static function before_course_deleted(\core_course\hook\before_course_deleted $hook): void {
         global $DB;
 
-        $orphansql = 'cmid NOT IN (SELECT cm.id FROM {course_modules} cm)';
-        $DB->delete_records_select('local_resourcestats_user_views', $orphansql);
-        $DB->delete_records_select('local_resourcestats_views', $orphansql);
+        $where = 'cmid IN (SELECT cm.id FROM {course_modules} cm WHERE cm.course = :courseid)';
+        $params = ['courseid' => (int)$hook->course->id];
+
+        $DB->delete_records_select('local_resourcestats_user_views', $where, $params);
+        $DB->delete_records_select('local_resourcestats_views', $where, $params);
     }
 }

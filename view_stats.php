@@ -35,7 +35,7 @@ $page = optional_param('page', 0, PARAM_INT);
 $context = context_module::instance($cm->id);
 
 require_login($course, true, $cm);
-require_capability('moodle/course:manageactivities', $context);
+require_capability('local/resourcestats:view', $context);
 
 $controller = new controller($cm, $context, $sort, $dir, $page);
 

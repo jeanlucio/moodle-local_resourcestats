@@ -44,7 +44,7 @@ final class lib_test extends advanced_testcase {
     }
 
     /**
-     * A user holding moodle/course:manageactivities must get a "Course statistics" node
+     * A user holding local/resourcestats:view must get a "Course statistics" node
      * pointing at course_stats.php for the given course.
      */
     public function test_extend_navigation_course_adds_node_for_manager(): void {
@@ -62,7 +62,22 @@ final class lib_test extends advanced_testcase {
     }
 
     /**
-     * A student (no moodle/course:manageactivities) must get no such node.
+     * A non-editing teacher holds local/resourcestats:view by default, so they get the node too.
+     */
+    public function test_extend_navigation_course_adds_node_for_non_editing_teacher(): void {
+        $course = $this->getDataGenerator()->create_course();
+        $teacher = $this->getDataGenerator()->create_user();
+        $this->getDataGenerator()->enrol_user($teacher->id, $course->id, 'teacher');
+        $this->setUser($teacher);
+
+        $navigation = new navigation_node('Root');
+        local_resourcestats_extend_navigation_course($navigation, $course, \context_course::instance($course->id));
+
+        $this->assertNotFalse($navigation->get('local_resourcestats_course'));
+    }
+
+    /**
+     * A student (no local/resourcestats:view) must get no such node.
      */
     public function test_extend_navigation_course_skips_students(): void {
         $course = $this->getDataGenerator()->create_course();
@@ -101,7 +116,7 @@ final class lib_test extends advanced_testcase {
     }
 
     /**
-     * A user holding moodle/course:manageactivities must get a "Statistics" node nested
+     * A user holding local/resourcestats:view must get a "Statistics" node nested
      * under the module's own settings node, pointing at view_stats.php for that module.
      *
      * initialise() already dispatches this plugin's real extend_settings_navigation callback
@@ -126,7 +141,7 @@ final class lib_test extends advanced_testcase {
     }
 
     /**
-     * A student (no moodle/course:manageactivities) must get no such node.
+     * A student (no local/resourcestats:view) must get no such node.
      */
     public function test_extend_settings_navigation_skips_students(): void {
         $generator = $this->getDataGenerator();

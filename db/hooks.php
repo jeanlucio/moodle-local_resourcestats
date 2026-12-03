@@ -30,4 +30,8 @@ $callbacks = [
         'callback'  => [\local_resourcestats\hook_listener::class, 'inject_course_badges'],
         'priority'  => 100,
     ],
+    [
+        'hook'      => \core_course\hook\before_course_deleted::class,
+        'callback'  => [\local_resourcestats\observer::class, 'before_course_deleted'],
+    ],
 ];

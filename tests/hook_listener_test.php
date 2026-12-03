@@ -71,7 +71,7 @@ final class hook_listener_test extends advanced_testcase {
 
     /**
      * Builds a course forced into separate groups mode, with a role that has
-     * moodle/course:manageactivities but not moodle/site:accessallgroups.
+     * local/resourcestats:view but not moodle/site:accessallgroups.
      *
      * @return array Four-element array: [$course, $cm, $context, $restrictedroleid].
      */
@@ -90,7 +90,7 @@ final class hook_listener_test extends advanced_testcase {
         $restrictedroleid = $generator->create_role(['shortname' => 'grouprestrictedteacher']);
         $generator->create_role_capability(
             $restrictedroleid,
-            ['moodle/course:manageactivities' => 'allow'],
+            ['local/resourcestats:view' => 'allow'],
             \context_system::instance()
         );
 
@@ -397,10 +397,10 @@ final class hook_listener_test extends advanced_testcase {
     }
 
     /**
-     * A user without moodle/course:manageactivities (e.g. a student) must never see
+     * A user without local/resourcestats:view (e.g. a student) must never see
      * badges, regardless of their own preferences.
      */
-    public function test_user_without_manageactivities_capability_is_a_noop(): void {
+    public function test_user_without_view_capability_is_a_noop(): void {
         $generator = $this->getDataGenerator();
         $course = $generator->create_course();
         $page = $generator->create_module('page', ['course' => $course->id]);

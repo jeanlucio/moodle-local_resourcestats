@@ -29,6 +29,7 @@ use context_course;
 use core\hook\output\before_standard_footer_html_generation;
 use local_resourcestats\local\completion_stats;
 use local_resourcestats\local\group_visibility;
+use local_resourcestats\local\students;
 
 /**
  * Hook listener class.
@@ -152,7 +153,7 @@ class hook_listener {
             return;
         }
 
-        if (!has_capability('moodle/course:manageactivities', $coursecontext, $USER->id)) {
+        if (!has_capability('local/resourcestats:view', $coursecontext, $USER->id)) {
             return;
         }
 
@@ -422,12 +423,7 @@ class hook_listener {
 
         $groupkey = implode(',', $mygroupids);
         if (!array_key_exists($groupkey, $visiblenamesbygroupids)) {
-            $visiblenamesbygroupids[$groupkey] = get_enrolled_users(
-                $coursecontext,
-                '',
-                $mygroupids,
-                'u.id, u.firstname, u.lastname, u.firstnamephonetic, u.lastnamephonetic, u.middlename, u.alternatename'
-            );
+            $visiblenamesbygroupids[$groupkey] = students::get_all($coursecontext, students::NAME_FIELDS, $mygroupids);
         }
         $visibleusers = $visiblenamesbygroupids[$groupkey];
 

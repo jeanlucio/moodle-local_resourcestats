@@ -413,9 +413,32 @@ final class completion_stats_test extends advanced_testcase {
     }
 
     /**
+     * Like core's completion reports, the tracked-user set leaves out inactive enrolments:
+     * suspended, past their end date, or through a disabled enrolment method.
+     */
+    public function test_get_tracked_userids_leaves_out_inactive_enrolments(): void {
+        global $DB;
+
+        $course = $this->create_course();
+        $generator = $this->getDataGenerator();
+        $active = $this->enrol($course);
+        $suspended = $generator->create_user();
+        $generator->enrol_user($suspended->id, $course->id, 'student', 'manual', 0, 0, ENROL_USER_SUSPENDED);
+        $expired = $generator->create_user();
+        $generator->enrol_user($expired->id, $course->id, 'student', 'manual', time() - WEEKSECS, time() - DAYSECS);
+        $viaself = $generator->create_user();
+        $generator->enrol_user($viaself->id, $course->id, 'student', 'self');
+        $DB->set_field('enrol', 'status', ENROL_INSTANCE_DISABLED, ['courseid' => $course->id, 'enrol' => 'self']);
+
+        $tracked = completion_stats::get_tracked_userids(context_course::instance($course->id));
+
+        $this->assertSame([(int)$active->id], array_keys($tracked));
+    }
+
+    /**
      * The two per-student cells follow the completion total's own rules: a failing grade
      * counts as completed only where no passing grade is required, "passed" only has a value
-     * where one is required, and a student the course does not track is never reported as "no".
+     * where one is required, and a student whose enrolment is inactive is never reported as "no".
      */
     public function test_describe_cells_follows_the_completion_rules(): void {
         $course = $this->create_course();
@@ -439,9 +462,9 @@ final class completion_stats_test extends advanced_testcase {
         $yes = get_string('yes');
         $no = get_string('no');
         $dash = "\u{2014}";
-        $nottracked = get_string('completion_state_nottracked', 'local_resourcestats');
+        $inactive = get_string('completion_state_inactive', 'local_resourcestats');
 
-        $this->assertSame([$nottracked, $dash], completion_stats::describe_cells($nopasscm, COMPLETION_COMPLETE, false));
+        $this->assertSame([$inactive, $dash], completion_stats::describe_cells($nopasscm, COMPLETION_COMPLETE, false));
         $this->assertSame([$yes, $dash], completion_stats::describe_cells($nopasscm, COMPLETION_COMPLETE, true));
         $this->assertSame([$yes, $dash], completion_stats::describe_cells($nopasscm, COMPLETION_COMPLETE_FAIL, true));
         $this->assertSame([$no, $dash], completion_stats::describe_cells($nopasscm, null, true));

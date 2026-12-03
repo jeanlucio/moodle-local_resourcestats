@@ -868,8 +868,8 @@ final class controller_test extends advanced_testcase {
     /**
      * The export reports "completed" and "passed" in separate cells, like the course page does:
      * a pass only exists where the activity requires a passing grade, a student who did the
-     * activity but failed it is completed only where no pass is required, and a student the
-     * course does not track is never reported as "no".
+     * activity but failed it is completed only where no pass is required, and a student whose
+     * enrolment is inactive is reported as such, never as "yes" or "no".
      */
     public function test_export_splits_completed_and_passed_columns(): void {
         global $CFG;
@@ -897,6 +897,8 @@ final class controller_test extends advanced_testcase {
         foreach ([$passer, $failer, $idler] as $user) {
             $generator->enrol_user($user->id, $course->id, 'student');
         }
+        $suspended = $generator->create_user(['firstname' => 'Suspended', 'lastname' => 'Student']);
+        $generator->enrol_user($suspended->id, $course->id, 'student', 'manual', 0, 0, ENROL_USER_SUSPENDED);
         $roleid = $generator->create_role(['shortname' => 'observeronly']);
         $observer = $generator->create_user(['firstname' => 'Observer', 'lastname' => 'Only']);
         $generator->enrol_user($observer->id, $course->id, $roleid);
@@ -917,6 +919,7 @@ final class controller_test extends advanced_testcase {
         $setstate((int)$withpass->cmid, $passer, COMPLETION_COMPLETE_PASS);
         $setstate((int)$withpass->cmid, $failer, COMPLETION_COMPLETE_FAIL);
         $setstate((int)$nopass->cmid, $passer, COMPLETION_COMPLETE);
+        $setstate((int)$nopass->cmid, $suspended, COMPLETION_COMPLETE);
 
         $teacher = $generator->create_user();
         $generator->enrol_user($teacher->id, $course->id, 'editingteacher');
@@ -949,6 +952,9 @@ final class controller_test extends advanced_testcase {
 
         $this->assertSame([$yes, $dash], $cells['Manual completion'][fullname($passer)]);
         $this->assertSame([$no, $dash], $cells['Manual completion'][fullname($idler)]);
+        // Core leaves an inactive enrolment out of the completion totals, so the cell says why.
+        $inactive = get_string('completion_state_inactive', 'local_resourcestats');
+        $this->assertSame([$inactive, $dash], $cells['Manual completion'][fullname($suspended)]);
     }
 
     /**

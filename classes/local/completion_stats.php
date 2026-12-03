@@ -235,9 +235,10 @@ class completion_stats {
     /**
      * Returns the IDs of the users the course tracks for completion.
      *
-     * Needed to tell "has not completed it" apart from "was never tracked in the first
-     * place": the two look identical in the completion table, where both are simply the
-     * absence of a row, but only the first is a statement about the student.
+     * Core tracks only students with an active enrolment, as the denominator above does. The
+     * student lists include inactive enrolments too (suspended, past their end date, or through
+     * a disabled enrolment method), since those students' views did happen. This set tells
+     * them apart, so their completion cell explains why they are left out of the totals.
      *
      * @param context_course $coursecontext The course context.
      * @param int[]|int      $groupids      Group IDs to restrict to, or 0 for no restriction.
@@ -246,7 +247,7 @@ class completion_stats {
      * @throws \dml_exception
      */
     public static function get_tracked_userids(context_course $coursecontext, $groupids = 0): array {
-        $users = get_enrolled_users($coursecontext, self::TRACKED_CAPABILITY, $groupids, 'u.id');
+        $users = get_enrolled_users($coursecontext, self::TRACKED_CAPABILITY, $groupids, 'u.id', null, 0, 0, true);
 
         return array_fill_keys(array_keys($users), true);
     }
@@ -261,11 +262,13 @@ class completion_stats {
      * passing grade, since core never records a pass anywhere else. Where a cell does not
      * apply it holds an em dash instead of "No", which would assert something false.
      *
-     * A student the course does not track is reported as such in the completed cell.
+     * A student whose enrolment is inactive is reported as such in the completed cell: core
+     * does not track them, so neither "yes" nor "no" would match the totals.
      *
      * @param cm_info  $cm        The course module.
      * @param int|null $state     The stored completion state, or null when there is no row.
-     * @param bool     $istracked Whether the course tracks this student for completion.
+     * @param bool     $istracked Whether the course tracks this student for completion, which
+     *                            is false only for an inactive enrolment.
      * @return string[] Two-element array: [completed, passed].
      */
     public static function describe_cells(cm_info $cm, ?int $state, bool $istracked): array {
@@ -275,7 +278,7 @@ class completion_stats {
         $notapplicable = "\u{2014}";
 
         if (!$istracked) {
-            return [get_string('completion_state_nottracked', 'local_resourcestats'), $notapplicable];
+            return [get_string('completion_state_inactive', 'local_resourcestats'), $notapplicable];
         }
 
         $completed = $state !== null && in_array($state, self::get_complete_states($cm), true);

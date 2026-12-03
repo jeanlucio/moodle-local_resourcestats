@@ -647,6 +647,50 @@ final class controller_test extends advanced_testcase {
     }
 
     /**
+     * A student whose enrolment is inactive (suspended or past its end date) is still listed,
+     * since their views did happen, but their completion cell says why core leaves them out of
+     * the completion totals instead of answering "yes" or "no".
+     */
+    public function test_inactive_enrolment_is_listed_with_its_own_completion_cell(): void {
+        global $CFG, $DB;
+        require_once($CFG->libdir . '/completionlib.php');
+
+        $generator = $this->getDataGenerator();
+        $course = $generator->create_course(['enablecompletion' => 1]);
+        $page = $generator->create_module('page', [
+            'course'     => $course->id,
+            'completion' => COMPLETION_TRACKING_MANUAL,
+        ]);
+        $suspended = $generator->create_user(['firstname' => 'Suspended', 'lastname' => 'Student']);
+        $expired = $generator->create_user(['firstname' => 'Expired', 'lastname' => 'Student']);
+        $generator->enrol_user($suspended->id, $course->id, 'student', 'manual', 0, 0, ENROL_USER_SUSPENDED);
+        $generator->enrol_user($expired->id, $course->id, 'student', 'manual', time() - WEEKSECS, time() - DAYSECS);
+        $DB->insert_record('course_modules_completion', (object)[
+            'coursemoduleid'  => $page->cmid,
+            'userid'          => $suspended->id,
+            'completionstate' => COMPLETION_COMPLETE,
+            'overrideby'      => null,
+            'timemodified'    => time(),
+        ]);
+
+        $teacher = $generator->create_user();
+        $generator->enrol_user($teacher->id, $course->id, 'editingteacher');
+        $this->setUser($teacher);
+
+        $cm = get_fast_modinfo($course)->get_cm($page->cmid);
+        $context = (new controller($cm, \context_module::instance($page->cmid)))->get_template_context();
+
+        $byname = [];
+        foreach ($context['students'] as $student) {
+            $byname[$student['fullname']] = $student['completed'];
+        }
+
+        $inactive = get_string('completion_state_inactive', 'local_resourcestats');
+        $this->assertSame($inactive, $byname[fullname($suspended)]);
+        $this->assertSame($inactive, $byname[fullname($expired)]);
+    }
+
+    /**
      * The export carries completed and passed as two columns; with no pass mark on the
      * activity the passed cell does not apply and holds a dash rather than "No".
      */

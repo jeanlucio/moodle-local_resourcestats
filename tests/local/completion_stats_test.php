@@ -399,6 +399,37 @@ final class completion_stats_test extends advanced_testcase {
     }
 
     /**
+     * Given a course context, the lookup reads the course's students only, and only those of the
+     * given groups when there are any: a teacher's row and another group's rows are never loaded.
+     */
+    public function test_get_user_states_reads_only_students_of_the_given_groups(): void {
+        $course = $this->create_course();
+        $page = $this->getDataGenerator()->create_module('page', [
+            'course'     => $course->id,
+            'completion' => COMPLETION_TRACKING_MANUAL,
+        ]);
+        $mine = $this->enrol($course);
+        $theirs = $this->enrol($course);
+        $teacher = $this->enrol($course, 'teacher');
+        foreach ([$mine, $theirs, $teacher] as $user) {
+            $this->set_state($page->cmid, $user->id, COMPLETION_COMPLETE);
+        }
+        $group = $this->getDataGenerator()->create_group(['courseid' => $course->id]);
+        $this->getDataGenerator()->create_group_member(['groupid' => $group->id, 'userid' => $mine->id]);
+        $context = context_course::instance($course->id);
+        $cmid = (int)$page->cmid;
+
+        $this->assertEqualsCanonicalizing(
+            [(int)$mine->id, (int)$theirs->id],
+            array_keys(completion_stats::get_user_states([$cmid], $context)[$cmid])
+        );
+        $this->assertSame(
+            [(int)$mine->id],
+            array_keys(completion_stats::get_user_states([$cmid], $context, [(int)$group->id])[$cmid])
+        );
+    }
+
+    /**
      * The tracked-user set is the population the denominator counts: students, not teachers.
      */
     public function test_get_tracked_userids_covers_students_only(): void {

@@ -202,27 +202,45 @@ class completion_stats {
     /**
      * Returns the stored completion state of each user on each of the given activities.
      *
-     * @param int[] $cmids Course module IDs.
+     * Given a course context, only the course's students are read, limited to the given groups,
+     * so a caller restricted to their own groups never loads the rest of the course.
+     *
+     * @param int[]               $cmids         Course module IDs.
+     * @param context_course|null $coursecontext The course context to read only its students,
+     *                                           or null for every user.
+     * @param int[]|int           $groupids      Group IDs to restrict the students to, or 0 for
+     *                                           no restriction; used with a course context only.
      * @return array Completion states keyed by course module ID, then by user ID. A user with
      *                no stored row is simply absent, which means incomplete.
+     * @throws \coding_exception
      * @throws \dml_exception
      */
-    public static function get_user_states(array $cmids): array {
+    public static function get_user_states(
+        array $cmids,
+        ?context_course $coursecontext = null,
+        int|array $groupids = 0
+    ): array {
         global $DB;
 
         if (empty($cmids)) {
             return [];
         }
 
-        [$insql, $inparams] = $DB->get_in_or_equal($cmids, SQL_PARAMS_NAMED, 'cm');
+        [$insql, $params] = $DB->get_in_or_equal($cmids, SQL_PARAMS_NAMED, 'cm');
+        $join = '';
+        if ($coursecontext !== null) {
+            [$studentsql, $studentparams] = students::get_sql($coursecontext, $groupids);
+            $join = "JOIN ($studentsql) s ON s.id = cmc.userid";
+            $params += $studentparams;
+        }
 
         $states = [];
-        $rows = $DB->get_recordset_select(
-            'course_modules_completion',
-            "coursemoduleid $insql",
-            $inparams,
-            '',
-            'id, coursemoduleid, userid, completionstate'
+        $rows = $DB->get_recordset_sql(
+            "SELECT cmc.id, cmc.coursemoduleid, cmc.userid, cmc.completionstate
+               FROM {course_modules_completion} cmc
+               $join
+              WHERE cmc.coursemoduleid $insql",
+            $params
         );
         foreach ($rows as $row) {
             $states[(int)$row->coursemoduleid][(int)$row->userid] = (int)$row->completionstate;

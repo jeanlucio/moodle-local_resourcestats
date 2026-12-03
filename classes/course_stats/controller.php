@@ -47,6 +47,9 @@ class controller {
         'completed', 'passed',
     ];
 
+    /** @var int Activities whose view counts and completion states the export reads at a time. */
+    private const EXPORT_BATCH = 50;
+
     /** @var array<string,string> Maps sort param to the row key used for comparison. */
     private const SORT_MAP = [
         'activityname'  => 'activityname',
@@ -559,10 +562,13 @@ class controller {
      *
      * The export has one row per student per activity, so a large course reaches hundreds of
      * thousands of rows. \core\dataformat::download_data() accepts any iterable and writes each
-     * row as it arrives, so the rows are never held in memory together; only the view counts
-     * and timestamps are, and only for the students who opened each activity. Those are read
-     * only for the students the caller sees at course level: an activity can narrow that list
-     * further, never widen it, so another group's rows would only be discarded.
+     * row as it arrives, so the rows are never held in memory together.
+     *
+     * The view counts and completion states the rows need are read EXPORT_BATCH activities at a
+     * time, so memory grows with the students times the batch, not times every activity. They
+     * are read only for the students the caller sees at course level: an activity can narrow
+     * that list further, never widen it, so another group's rows would only be discarded. The
+     * queries run once per batch on purpose, trading a few queries for bounded memory.
      *
      * The body runs when download_data() starts iterating, after the response headers.
      *
@@ -573,10 +579,71 @@ class controller {
      * @throws \coding_exception
      */
     private function generate_export_rows(array $cmids, array $students): \Generator {
+        $groupids      = group_visibility::get_course_group_restriction($this->course, $this->context) ?? 0;
+        $modinfo       = get_fast_modinfo($this->course);
+        $never         = get_string('never', 'local_resourcestats');
+        $groupidscache = [];
+        $enrolledcache = [];
+        $names         = array_map(fn(\stdClass $user): string => fullname($user), $students);
+        $trackedusers  = completion_stats::get_tracked_userids($this->context);
+
+        foreach (array_chunk($cmids, self::EXPORT_BATCH) as $batch) {
+            $viewsindex = $this->get_views_index($batch, $groupids);
+            $completionstates = completion_stats::get_user_states($batch, $this->context, $groupids);
+
+            foreach ($batch as $cmid) {
+                $cm            = $modinfo->get_cm($cmid);
+                $activityname  = text::plain($cm->name, $this->context);
+                $hascompletion = completion_stats::is_enabled($cm);
+
+                $cmstudents = group_visibility::restrict_students_by_activity(
+                    $students,
+                    $cm,
+                    $cm->context,
+                    $this->context,
+                    $groupidscache,
+                    $enrolledcache
+                );
+
+                foreach (array_keys($cmstudents) as $userid) {
+                    [$viewcount, $firstviewtime, $lastviewtime] = $viewsindex[$cmid][$userid] ?? [0, 0, 0];
+
+                    $completioncells = ['', ''];
+                    if ($hascompletion) {
+                        $completioncells = completion_stats::describe_cells(
+                            $cm,
+                            $completionstates[$cmid][$userid] ?? null,
+                            isset($trackedusers[$userid])
+                        );
+                    }
+
+                    yield [
+                        $activityname,
+                        $names[$userid],
+                        $viewcount,
+                        $firstviewtime ? userdate($firstviewtime) : $never,
+                        $lastviewtime ? userdate($lastviewtime) : $never,
+                        ...$completioncells,
+                    ];
+                }
+            }
+        }
+    }
+
+    /**
+     * Returns each student's view count, first view time and last view time on some activities.
+     *
+     * @param int[]     $cmids    Course module IDs.
+     * @param int[]|int $groupids Group IDs to restrict the students to, or 0 for no restriction.
+     * @return array Three-integer lists keyed by course module ID, then by user ID; a student
+     *               who never opened the activity is absent.
+     * @throws \dml_exception
+     * @throws \coding_exception
+     */
+    private function get_views_index(array $cmids, int|array $groupids): array {
         global $DB;
 
         [$insql, $inparams] = $DB->get_in_or_equal($cmids, SQL_PARAMS_NAMED, 'cm');
-        $groupids = group_visibility::get_course_group_restriction($this->course, $this->context) ?? 0;
         [$studentsql, $studentparams] = students::get_sql($this->context, $groupids);
         $viewrows = $DB->get_recordset_sql(
             "SELECT uv.id, uv.cmid, uv.userid, uv.viewcount, uv.firstviewtime, uv.lastviewtime
@@ -586,7 +653,6 @@ class controller {
             array_merge($studentparams, $inparams)
         );
 
-        // Each student's view count, first view time and last view time, by module and by user.
         $viewsindex = [];
         foreach ($viewrows as $vrow) {
             $viewsindex[(int)$vrow->cmid][(int)$vrow->userid] = [
@@ -597,51 +663,7 @@ class controller {
         }
         $viewrows->close();
 
-        $modinfo       = get_fast_modinfo($this->course);
-        $never         = get_string('never', 'local_resourcestats');
-        $groupidscache = [];
-        $enrolledcache = [];
-        $names         = array_map(fn(\stdClass $user): string => fullname($user), $students);
-
-        $completionstates = completion_stats::get_user_states($cmids);
-        $trackedusers     = completion_stats::get_tracked_userids($this->context);
-
-        foreach ($cmids as $cmid) {
-            $cm           = $modinfo->get_cm($cmid);
-            $activityname = text::plain($cm->name, $this->context);
-            $hascompletion = completion_stats::is_enabled($cm);
-
-            $cmstudents = group_visibility::restrict_students_by_activity(
-                $students,
-                $cm,
-                $cm->context,
-                $this->context,
-                $groupidscache,
-                $enrolledcache
-            );
-
-            foreach (array_keys($cmstudents) as $userid) {
-                [$viewcount, $firstviewtime, $lastviewtime] = $viewsindex[$cmid][$userid] ?? [0, 0, 0];
-
-                $completioncells = ['', ''];
-                if ($hascompletion) {
-                    $completioncells = completion_stats::describe_cells(
-                        $cm,
-                        $completionstates[$cmid][$userid] ?? null,
-                        isset($trackedusers[$userid])
-                    );
-                }
-
-                yield [
-                    $activityname,
-                    $names[$userid],
-                    $viewcount,
-                    $firstviewtime ? userdate($firstviewtime) : $never,
-                    $lastviewtime ? userdate($lastviewtime) : $never,
-                    ...$completioncells,
-                ];
-            }
-        }
+        return $viewsindex;
     }
 
     /**

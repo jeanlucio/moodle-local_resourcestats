@@ -184,13 +184,16 @@ class controller {
             }
         }
 
+        // Read for the listed students only, like the view rows above. With none listed nothing
+        // is read: an empty group list would mean no group restriction to the queries.
         $completionenabled = completion_stats::is_enabled($this->cm);
-        $completionstates = $completionenabled
-            ? (completion_stats::get_user_states([(int)$this->cm->id])[(int)$this->cm->id] ?? [])
-            : [];
-        $trackedusers = $completionenabled
-            ? completion_stats::get_tracked_userids($coursecontext)
-            : [];
+        $completionstates = [];
+        $trackedusers = [];
+        if ($completionenabled && $studentids) {
+            $cmid = (int)$this->cm->id;
+            $completionstates = completion_stats::get_user_states([$cmid], $coursecontext, $groupids)[$cmid] ?? [];
+            $trackedusers = completion_stats::get_tracked_userids($coursecontext, $groupids);
+        }
 
         $rows = [];
         foreach ($studentids as $userid => $user) {

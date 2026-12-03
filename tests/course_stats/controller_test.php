@@ -206,6 +206,50 @@ final class controller_test extends advanced_testcase {
     }
 
     /**
+     * The export reads views and completion a batch of activities at a time: a course with more
+     * activities than one batch still gets every row right, in the first batch and the next.
+     */
+    public function test_export_spanning_several_batches(): void {
+        global $CFG, $DB;
+        require_once($CFG->libdir . '/completionlib.php');
+
+        $gen = $this->getDataGenerator();
+        $course = $gen->create_course(['enablecompletion' => 1]);
+        $cmids = [];
+        for ($i = 1; $i <= 51; $i++) {
+            $cmids[$i] = (int)$gen->create_module('page', [
+                'course'     => $course->id,
+                'name'       => sprintf('Page %02d', $i),
+                'completion' => COMPLETION_TRACKING_MANUAL,
+            ])->cmid;
+        }
+        $student = $gen->create_and_enrol($course, 'student');
+        $this->insert_user_view($cmids[1], (int)$student->id, 2);
+        $this->insert_user_view($cmids[51], (int)$student->id, 5);
+        foreach ([1, 51] as $i) {
+            $DB->insert_record('course_modules_completion', (object)[
+                'coursemoduleid'  => $cmids[$i],
+                'userid'          => $student->id,
+                'completionstate' => COMPLETION_COMPLETE,
+                'overrideby'      => null,
+                'timemodified'    => time(),
+            ]);
+        }
+        $this->setUser($gen->create_and_enrol($course, 'editingteacher'));
+
+        [, , $rows] = $this->export_course($course, context_course::instance($course->id));
+
+        $this->assertCount(51, $rows);
+        $byname = array_column($rows, null, 0);
+        $yes = get_string('yes');
+        $no = get_string('no');
+        $this->assertSame([2, $yes], [$byname['Page 01'][2], $byname['Page 01'][5]]);
+        $this->assertSame([0, $no], [$byname['Page 02'][2], $byname['Page 02'][5]]);
+        $this->assertSame([0, $no], [$byname['Page 50'][2], $byname['Page 50'][5]]);
+        $this->assertSame([5, $yes], [$byname['Page 51'][2], $byname['Page 51'][5]]);
+    }
+
+    /**
      * A course with no trackable activities returns hasactivities = false and an empty list.
      */
     public function test_no_trackable_activities_returns_empty_state(): void {

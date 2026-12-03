@@ -13,4 +13,4 @@
 * 🔢 **Padrões do site:** O administrador controla cinco padrões on/off independentes — um por badge. Os cinco são desligados por padrão, então o plugin instala sem impacto visual até alguém optar.
 * ⚙️ **Preferências de Exibição:** Cada professor ajusta a exibição pelo botão **Configurar exibição** dentro da página Estatísticas do curso.
 * 🔒 **Privacidade:** Na exclusão LGPD/GDPR, as linhas por estudante são **deletadas** e as contagens são transferidas para colunas agregadas (`deletedviews`, `deletedcount`) — sem `userid` nulo em índice único (compatível com SQL Server).
-* ✅ **Conformidade com LGPD/GDPR:** Privacy API completa com suporte a exportação e exclusão de dados.
+* ✅ **Privacy API:** Implementação completa, com exportação e exclusão de dados, para a instituição atender às solicitações da LGPD/GDPR.

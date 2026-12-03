@@ -13,4 +13,4 @@
 * 🔢 **Site-wide Defaults:** Administrators control five independent on/off defaults — one per badge. All five default to off, so the plugin installs quietly and teachers opt in.
 * ⚙️ **Display Preferences:** Each teacher overrides the site defaults via the **Configure display** button inside the Course Statistics page.
 * 🔒 **Privacy-Aware:** GDPR erasure **deletes** per-student rows and transfers their view counts into aggregate columns (`deletedviews`, `deletedcount`) — no nullable user IDs in unique indexes (SQL Server compatible).
-* ✅ **GDPR Compliant:** Full Privacy API implementation with data export and deletion support.
+* ✅ **Privacy API:** Full implementation with data export and deletion, so the institution can honour GDPR/LGPD requests.

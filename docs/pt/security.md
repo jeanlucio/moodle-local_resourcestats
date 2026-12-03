@@ -19,6 +19,9 @@
   ou o conteúdo de um curso substituído por uma restauração remove imediatamente suas
   linhas de estatística, e só as daquele curso, sem deixar dado de estudante fora do
   alcance da Privacy API
+* Backup e restauração levam as estatísticas só com os dados de usuário, como a conclusão das
+  atividades: um backup feito para reaproveitar o curso sem os usuários não traz nenhuma, e a
+  cópia começa do zero
 
 ### 🗑️ Modelo de Exclusão LGPD/GDPR
 

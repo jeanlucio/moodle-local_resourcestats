@@ -17,6 +17,8 @@
   or the contents of a course replaced by a restore removes their statistics rows
   immediately, and only that course's rows, so no student data is left behind out of
   reach of the Privacy API
+* Backup and restore carry the statistics only with user data, like activity completion: a
+  backup made to reuse a course without its users brings none, and the copy starts from zero
 
 ### 🗑️ GDPR / LGPD Erasure Design
 

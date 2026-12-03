@@ -25,8 +25,8 @@
 defined('MOODLE_INTERNAL') || die();
 
 $plugin->component = 'local_resourcestats';
-$plugin->version   = 2026102800;
+$plugin->version   = 2026120300;
 $plugin->requires  = 2024100700; // Requires Moodle 4.5.0+ (PSR-14 hooks stable).
 $plugin->supported = [405, 503];
 $plugin->maturity  = MATURITY_STABLE;
-$plugin->release   = 'v1.5.0';
+$plugin->release   = 'v1.5.1';

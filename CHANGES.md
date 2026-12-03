@@ -1,5 +1,26 @@
 # Changes
 
+## [v1.5.1] — 2026-12-03
+
+- Views no longer get lost when several people open the same activity at the same moment.
+  Before, two simultaneous views could count as one, and on an activity's very first views
+  the course-wide count could stay below the per-student count for good.
+- Erasing a student's data through the Privacy API no longer overwrites views recorded at
+  the same time.
+- Engagement in the course overview can no longer go above 100%. It now counts only the
+  students enrolled today, leaving out those who left the course, had their data erased or
+  became teachers. The unique students column still shows everyone who ever accessed the
+  activity.
+- For a teacher who sees only their own groups, an activity set to "No groups" (in a course
+  that does not force the group mode) is now measured against all the students of the
+  course, since its counts cover the whole course. The footer then shows the course total,
+  with the teacher's groups as part of it.
+- The low engagement and low completion thresholds now accept 0 to turn the alert off;
+  before, 0 fell back to the default value. The settings only accept whole percentages
+  from 0 to 100.
+- The course page loads faster for teachers with the access badges turned on: the
+  per-student views are read only when an activity is restricted to the teacher's groups.
+
 ## [v1.5.0] — 2026-10-28
 
 - Completion in two columns: the per-activity page and both exports (per-activity and

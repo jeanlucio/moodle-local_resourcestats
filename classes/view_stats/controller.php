@@ -143,30 +143,40 @@ class controller {
 
         $coursecontext = context_course::instance($this->cm->course);
 
-        $allstudentids = students::get_all(
-            $coursecontext,
-            students::NAME_FIELDS,
-            0,
-            'u.lastname ASC, u.firstname ASC'
-        );
-        $enrolledids = get_enrolled_users($coursecontext, '', 0, 'u.id');
+        // Null when the caller sees every group, otherwise their own group IDs (none at all for
+        // a caller in no group, who sees no student).
+        $restriction = group_visibility::get_activity_group_restriction($this->cm, $this->context);
+        $groupids = $restriction ?? 0;
 
-        $studentids = group_visibility::restrict_students_by_activity(
-            $allstudentids,
-            $this->cm,
-            $this->context,
-            $coursecontext
-        );
+        $studentids = $restriction === []
+            ? []
+            : students::get_all($coursecontext, students::NAME_FIELDS, $groupids, 'u.lastname ASC, u.firstname ASC');
 
-        $allviewrows = $DB->get_records('local_resourcestats_user_views', ['cmid' => $this->cm->id]);
+        // Only the rows that are shown are read: those of the visible students, and those of
+        // users no longer enrolled, which make up the deleted row. Another group's students and
+        // enrolled users who are not students stay in the database.
+        [$enrolledsql, $enrolledparams] = get_enrolled_sql($coursecontext);
+        $where = "uv.userid NOT IN ($enrolledsql)";
+        $params = ['cmid' => (int)$this->cm->id] + $enrolledparams;
+        if ($restriction !== []) {
+            [$studentsql, $studentparams] = students::get_sql($coursecontext, $groupids);
+            $where = "(uv.userid IN ($studentsql) OR $where)";
+            $params += $studentparams;
+        }
+        $viewrows = $DB->get_records_sql(
+            "SELECT uv.id, uv.userid, uv.viewcount, uv.firstviewtime, uv.lastviewtime
+               FROM {local_resourcestats_user_views} uv
+              WHERE uv.cmid = :cmid AND $where",
+            $params
+        );
 
         $viewsbyuser = [];
         $orphanviews = 0;
         $orphancount = 0;
-        foreach ($allviewrows as $vrow) {
+        foreach ($viewrows as $vrow) {
             if (isset($studentids[$vrow->userid])) {
                 $viewsbyuser[$vrow->userid] = $vrow;
-            } else if (!isset($enrolledids[$vrow->userid])) {
+            } else {
                 // Genuinely unenrolled/deleted, not merely outside the caller's visible groups.
                 $orphanviews += (int)$vrow->viewcount;
                 $orphancount++;

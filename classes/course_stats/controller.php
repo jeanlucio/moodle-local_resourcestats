@@ -566,7 +566,9 @@ class controller {
      * The export has one row per student per activity, so a large course reaches hundreds of
      * thousands of rows. \core\dataformat::download_data() accepts any iterable and writes each
      * row as it arrives, so the rows are never held in memory together; only the view counts
-     * and timestamps are, and only for the students who opened each activity.
+     * and timestamps are, and only for the students who opened each activity. Those are read
+     * only for the students the caller sees at course level: an activity can narrow that list
+     * further, never widen it, so another group's rows would only be discarded.
      *
      * The body runs when download_data() starts iterating, after the response headers.
      *
@@ -580,12 +582,14 @@ class controller {
         global $DB;
 
         [$insql, $inparams] = $DB->get_in_or_equal($cmids, SQL_PARAMS_NAMED, 'cm');
-        $viewrows = $DB->get_recordset_select(
-            'local_resourcestats_user_views',
-            "cmid $insql",
-            $inparams,
-            '',
-            'id, cmid, userid, viewcount, firstviewtime, lastviewtime'
+        $groupids = group_visibility::get_course_group_restriction($this->course, $this->context) ?? 0;
+        [$studentsql, $studentparams] = students::get_sql($this->context, $groupids);
+        $viewrows = $DB->get_recordset_sql(
+            "SELECT uv.id, uv.cmid, uv.userid, uv.viewcount, uv.firstviewtime, uv.lastviewtime
+               FROM {local_resourcestats_user_views} uv
+               JOIN ($studentsql) s ON s.id = uv.userid
+              WHERE uv.cmid $insql",
+            array_merge($studentparams, $inparams)
         );
 
         // Each student's view count, first view time and last view time, by module and by user.

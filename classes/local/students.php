@@ -69,12 +69,15 @@ final class students {
     /**
      * Returns the SQL selecting the IDs of the course's students, for a JOIN or an IN.
      *
+     * Each call returns its own parameter names, so the SQL can appear more than once in a query.
+     *
      * @param context_course $context The course context.
+     * @param int[]|int $groupids Group IDs to restrict to, or 0 for no restriction.
      * @return array Two-element array: [sql, params].
      * @throws \coding_exception
      */
-    public static function get_sql(context_course $context): array {
-        return get_enrolled_sql($context, self::CAPABILITY);
+    public static function get_sql(context_course $context, int|array $groupids = 0): array {
+        return get_enrolled_sql($context, self::CAPABILITY, $groupids);
     }
 
     /**

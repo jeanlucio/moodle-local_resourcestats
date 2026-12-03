@@ -255,66 +255,133 @@ class hook_listener {
                 : null;
         }
 
-        // Per-student rows only serve to recompute an activity restricted to the caller's own
-        // groups. Unrestricted activities, the common case, read the aggregate alone, so the
-        // rows are loaded only for activities restricted to at least one group.
-        $restrictedcmids = array_keys(array_filter($restrictions, fn(?array $groupids): bool => !empty($groupids)));
-        $userviewsbycmid = self::get_user_views_by_cmid($restrictedcmids);
+        $groupstats = self::get_group_stats($restrictions, $coursecontext);
 
         $statsmap = [];
-        $visiblenamesbygroupids = [];
-
         foreach ($rows as $row) {
             $cmid = (int)$row->cmid;
-            $restriction = $restrictions[$cmid];
 
-            if ($restriction === null) {
-                $stat = self::build_stat_from_aggregate($row);
+            if ($restrictions[$cmid] === null) {
+                $statsmap[$cmid] = self::build_stat_from_aggregate($row);
             } else {
-                $stat = self::build_stat_from_visible_group(
-                    $restriction,
-                    $userviewsbycmid[$cmid] ?? [],
-                    $coursecontext,
-                    $visiblenamesbygroupids
-                );
+                // A restricted activity nobody in the caller's groups opened, or a caller in no
+                // group at all, shows zero rather than the course-wide aggregate.
+                $statsmap[$cmid] = $groupstats[$cmid] ?? (object)[
+                    'totalviews'   => 0,
+                    'uniqueviews'  => 0,
+                    'lastusername' => '',
+                ];
             }
-
-            $statsmap[$cmid] = $stat;
         }
 
         return $statsmap;
     }
 
     /**
-     * Returns the per-student view rows of the given course modules, grouped by module.
+     * Computes the badge stats of the activities restricted to the caller's own groups.
      *
-     * @param int[] $cmids Course module IDs; an empty list runs no query.
-     * @return array Lists of rows from local_resourcestats_user_views, indexed by course module ID.
+     * Recomputed from the per-student rows rather than the course-wide aggregate, so a
+     * restricted caller never sees a total, count or name derived from a group they cannot
+     * access. The sums are made in the database, limited to the students of those groups, so
+     * the rows read grow with the caller's groups and not with the course. Activities sharing
+     * the same groups are computed together, two queries per distinct set of groups.
+     *
+     * @param array          $restrictions  The caller's group IDs per course module ID, or null
+     *                                      for an activity not restricted to groups.
+     * @param context_course $coursecontext The course context.
+     * @return array Stat objects (totalviews, uniqueviews, lastusername) indexed by course module
+     *               ID, only for activities with at least one view from those groups.
      * @throws \coding_exception
      * @throws \dml_exception
      */
-    private static function get_user_views_by_cmid(array $cmids): array {
+    private static function get_group_stats(array $restrictions, context_course $coursecontext): array {
         global $DB;
 
-        if (empty($cmids)) {
-            return [];
+        $buckets = [];
+        foreach ($restrictions as $cmid => $groupids) {
+            if (!empty($groupids)) {
+                $key = implode(',', $groupids);
+                $buckets[$key]['groupids'] = $groupids;
+                $buckets[$key]['cmids'][] = $cmid;
+            }
         }
 
-        [$insql, $inparams] = $DB->get_in_or_equal($cmids, SQL_PARAMS_NAMED, 'rcm');
-        $userviewrows = $DB->get_records_select(
-            'local_resourcestats_user_views',
-            "cmid $insql",
-            $inparams,
-            '',
-            'id, cmid, userid, viewcount, lastviewtime'
+        $stats = [];
+        foreach ($buckets as $bucket) {
+            [$insql, $inparams] = $DB->get_in_or_equal($bucket['cmids'], SQL_PARAMS_NAMED, 'tcm');
+            [$studentsql, $studentparams] = students::get_sql($coursecontext, $bucket['groupids']);
+            $totals = $DB->get_records_sql(
+                "SELECT uv.cmid, SUM(uv.viewcount) AS totalviews, COUNT(uv.userid) AS uniqueviews
+                   FROM {local_resourcestats_user_views} uv
+                   JOIN ($studentsql) s ON s.id = uv.userid
+                  WHERE uv.cmid $insql
+               GROUP BY uv.cmid",
+                array_merge($inparams, $studentparams)
+            );
+            foreach ($totals as $cmid => $total) {
+                $stats[$cmid] = (object)[
+                    'totalviews'   => (int)$total->totalviews,
+                    'uniqueviews'  => (int)$total->uniqueviews,
+                    'lastusername' => '',
+                ];
+            }
+
+            foreach (self::get_last_viewers($bucket['cmids'], $bucket['groupids'], $coursecontext) as $cmid => $user) {
+                if (isset($stats[$cmid])) {
+                    $stats[$cmid]->lastusername = fullname($user);
+                }
+            }
+        }
+
+        return $stats;
+    }
+
+    /**
+     * Returns the last viewer of each activity among the students of the given groups.
+     *
+     * The last viewer is the student whose own last view is the latest; on a tie, the one with
+     * the lowest row ID.
+     *
+     * @param int[]          $cmids         Course module IDs.
+     * @param int[]          $groupids      Group IDs whose students count.
+     * @param context_course $coursecontext The course context.
+     * @return \stdClass[] User name fields for fullname(), indexed by course module ID.
+     * @throws \coding_exception
+     * @throws \dml_exception
+     */
+    private static function get_last_viewers(array $cmids, array $groupids, context_course $coursecontext): array {
+        global $DB;
+
+        // The student restriction applies to the latest time and to the row holding it, so the
+        // SQL appears twice, each copy with its own parameters.
+        [$insql, $inparams] = $DB->get_in_or_equal($cmids, SQL_PARAMS_NAMED, 'lcm');
+        [$maxinsql, $maxinparams] = $DB->get_in_or_equal($cmids, SQL_PARAMS_NAMED, 'mcm');
+        [$studentsql, $studentparams] = students::get_sql($coursecontext, $groupids);
+        [$maxstudentsql, $maxstudentparams] = students::get_sql($coursecontext, $groupids);
+
+        $rows = $DB->get_recordset_sql(
+            "SELECT uv.id, uv.cmid, u.firstname, u.lastname, u.firstnamephonetic, u.lastnamephonetic,
+                    u.middlename, u.alternatename
+               FROM {local_resourcestats_user_views} uv
+               JOIN ($studentsql) s ON s.id = uv.userid
+               JOIN {user} u ON u.id = uv.userid
+               JOIN (SELECT muv.cmid, MAX(muv.lastviewtime) AS maxtime
+                       FROM {local_resourcestats_user_views} muv
+                       JOIN ($maxstudentsql) ms ON ms.id = muv.userid
+                      WHERE muv.cmid $maxinsql
+                   GROUP BY muv.cmid) latest ON latest.cmid = uv.cmid AND latest.maxtime = uv.lastviewtime
+              WHERE uv.cmid $insql
+           ORDER BY uv.cmid, uv.id",
+            array_merge($studentparams, $maxstudentparams, $maxinparams, $inparams)
         );
 
-        $userviewsbycmid = [];
-        foreach ($userviewrows as $uvrow) {
-            $userviewsbycmid[$uvrow->cmid][] = $uvrow;
+        $users = [];
+        foreach ($rows as $row) {
+            $users[(int)$row->cmid] ??= $row;
         }
+        $rows->close();
 
-        return $userviewsbycmid;
+        return $users;
     }
 
     /**
@@ -382,67 +449,6 @@ class hook_listener {
                 'alternatename'     => $row->alternatename ?? '',
             ];
             $stat->lastusername = fullname($fakeuser);
-        }
-
-        return $stat;
-    }
-
-    /**
-     * Builds a badge stat object scoped to the caller's own groups.
-     *
-     * Recomputes totalviews/uniqueviews and the last viewer's name from the per-student
-     * rows rather than the course-wide aggregate, so a restricted caller never sees a
-     * total, count, or name derived from a group they cannot access.
-     *
-     * @param int[]           $mygroupids             The caller's own group IDs for this
-     *                                                 activity (empty means no visible group).
-     * @param \stdClass[]     $userviewrows           This cmid's rows from
-     *                                                 local_resourcestats_user_views.
-     * @param context_course  $coursecontext          The course context.
-     * @param array           $visiblenamesbygroupids Memoisation cache keyed by the
-     *                                                 imploded group ID list, populated
-     *                                                 across calls for the same request.
-     * @return \stdClass Object with totalviews, uniqueviews, lastusername.
-     * @throws \coding_exception
-     * @throws \dml_exception
-     */
-    private static function build_stat_from_visible_group(
-        array $mygroupids,
-        array $userviewrows,
-        context_course $coursecontext,
-        array &$visiblenamesbygroupids
-    ): \stdClass {
-        $stat = new \stdClass();
-        $stat->totalviews = 0;
-        $stat->uniqueviews = 0;
-        $stat->lastusername = '';
-
-        if (empty($mygroupids)) {
-            return $stat;
-        }
-
-        $groupkey = implode(',', $mygroupids);
-        if (!array_key_exists($groupkey, $visiblenamesbygroupids)) {
-            $visiblenamesbygroupids[$groupkey] = students::get_all($coursecontext, students::NAME_FIELDS, $mygroupids);
-        }
-        $visibleusers = $visiblenamesbygroupids[$groupkey];
-
-        $lastviewtime = 0;
-        $lastuserid = 0;
-        foreach ($userviewrows as $uvrow) {
-            if (!isset($visibleusers[$uvrow->userid])) {
-                continue;
-            }
-            $stat->totalviews += (int)$uvrow->viewcount;
-            $stat->uniqueviews++;
-            if ((int)$uvrow->lastviewtime > $lastviewtime) {
-                $lastviewtime = (int)$uvrow->lastviewtime;
-                $lastuserid = (int)$uvrow->userid;
-            }
-        }
-
-        if ($lastuserid > 0) {
-            $stat->lastusername = fullname($visibleusers[$lastuserid]);
         }
 
         return $stat;

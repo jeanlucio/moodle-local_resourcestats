@@ -28,6 +28,7 @@ use context_course;
 use context_module;
 use local_resourcestats\local\completion_stats;
 use local_resourcestats\local\group_visibility;
+use local_resourcestats\local\row_sorter;
 use local_resourcestats\local\students;
 use local_resourcestats\local\text;
 use moodle_url;
@@ -215,15 +216,7 @@ class controller {
             ];
         }
 
-        $sortkey = self::SORT_MAP[$this->sort] ?? 'viewcount';
-        $dir     = $this->dir === 'asc' ? 1 : -1;
-
-        usort($rows, function (array $a, array $b) use ($sortkey, $dir): int {
-            $va   = $a[$sortkey] ?? 0;
-            $vb   = $b[$sortkey] ?? 0;
-            $diff = is_string($va) ? strcmp($va, $vb) : ($va <=> $vb);
-            return $diff * $dir;
-        });
+        $rows = row_sorter::sort($rows, self::SORT_MAP[$this->sort] ?? 'viewcount', $this->dir === 'asc');
 
         return [$rows, $orphanviews, $orphancount];
     }

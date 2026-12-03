@@ -347,6 +347,24 @@ final class controller_test extends advanced_testcase {
     }
 
     /**
+     * Activity names sort in language order, so an accented or lowercase initial sits with its
+     * letter instead of after "Z".
+     */
+    public function test_sort_by_activityname_follows_language_order(): void {
+        $gen = $this->getDataGenerator();
+        foreach (['Zoologia', 'Árvore de decisão', 'Ética', 'aula 1'] as $name) {
+            $gen->create_module('page', ['course' => $this->course->id, 'name' => $name]);
+        }
+
+        $ctx = $this->get_context('activityname', 'asc');
+
+        $this->assertSame(
+            ['Árvore de decisão', 'aula 1', 'Ética', 'Zoologia'],
+            array_column($ctx['activities'], 'activityname')
+        );
+    }
+
+    /**
      * Sorting by activityname descending places the alphabetically later name first.
      */
     public function test_sort_by_activityname_desc(): void {

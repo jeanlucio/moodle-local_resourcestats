@@ -258,6 +258,23 @@ final class controller_test extends advanced_testcase {
     }
 
     /**
+     * Names sort in language order, so an accented or lowercase first name sits with its letter
+     * instead of after "Z".
+     */
+    public function test_sort_by_fullname_follows_language_order(): void {
+        $generator = $this->getDataGenerator();
+        $names = [['Zé', 'Silva'], ['Álvaro', 'Souza'], ['bruno', 'Lima']];
+        foreach ($names as [$firstname, $lastname]) {
+            $user = $generator->create_user(['firstname' => $firstname, 'lastname' => $lastname]);
+            $generator->enrol_user($user->id, $this->course->id, 'student');
+        }
+
+        $ctx = (new controller($this->cm, $this->context, 'fullname', 'asc'))->get_template_context();
+
+        $this->assertSame(['Álvaro Souza', 'bruno Lima', 'Zé Silva'], array_column($ctx['students'], 'fullname'));
+    }
+
+    /**
      * Sorting by fullname descending must place the alphabetically later name first.
      */
     public function test_sort_by_fullname_desc(): void {

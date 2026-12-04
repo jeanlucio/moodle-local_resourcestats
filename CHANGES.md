@@ -1,5 +1,39 @@
 # Changes
 
+## [v1.6.0] — 2026-12-04
+
+- Only students are counted now: users enrolled with the capability core's completion reports
+  use (`moodle/course:isincompletionreports`). Views by non-editing teachers, managers and users
+  with a role at category level are no longer recorded or listed. Totals recorded before this
+  version keep the views counted under the previous rule, so the "Accesses" and "Unique
+  students" columns and the course page badges may still include them.
+- A new capability, "View resource statistics" (`local/resourcestats:view`), controls who sees
+  the statistics. It is given by default to editing teachers, non-editing teachers and managers,
+  like core's read-only course reports, so on an upgraded site non-editing teachers gain access.
+  Administrators can now grant or remove it without changing who can edit the course.
+- Course backups now include the view statistics when they include user data, as activity
+  completion does, and restoring them brings the statistics back. A backup made without user
+  data, the usual way to reuse a course, still carries none.
+- Restoring a backup with "Delete the contents of the existing course" now removes the old
+  activities' statistics. Before, their per-student rows stayed in the database, where the
+  Privacy API could no longer find them; the upgrade removes the rows left by earlier restores.
+- A student whose enrolment is inactive (suspended, past its end date or through a disabled
+  enrolment method) now shows "Inactive enrolment" in the completion column of the
+  per-activity page and both exports, instead of "Yes" or "No". Core leaves these students
+  out of the completion totals, so the cell now matches the course figures.
+- For a teacher who sees only their own groups, the course export now lists every student of an
+  activity set to "No groups", as the course page and the activity page already did. Before,
+  it kept only the teacher's groups for that activity, and a teacher in no group got an empty
+  file.
+- Sorting by activity, type or student name follows the user's language: names starting with an
+  accent or a lowercase letter no longer appear after "Z".
+- Exports are limited to CSV and Excel, the two formats the pages offer. The course export reads
+  its data a few activities at a time, so it no longer runs out of memory on large courses.
+- The course page loads faster for teachers who see only their own groups: the badges add up
+  the views of those groups' students in the database instead of reading every student's
+  views. The per-activity page likewise reads only the rows it shows.
+- Fixed bold and italic text on Moodle 4.5.
+
 ## [v1.5.1] — 2026-12-03
 
 - Views no longer get lost when several people open the same activity at the same moment.

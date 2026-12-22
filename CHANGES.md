@@ -1,5 +1,18 @@
 # Changes
 
+## [v1.6.1] — 2026-12-22
+
+- A teacher who sees only their own groups can no longer infer accesses made by other groups: the
+  "has not accessed any activity" alert now respects each activity's own group mode, and the
+  activity page no longer shows that teacher the views of unenrolled or deleted students.
+- Activities waiting to be deleted (recycle bin), and hidden or restricted ones the viewer cannot
+  open, no longer appear on the course statistics page, in the course export or as badges.
+- The last viewer badge no longer names a deleted account.
+- A course without trackable activities no longer shows export buttons that led nowhere.
+- The display preferences page returns to the Dashboard when its return address is empty or
+  points outside the site.
+- Uninstalling the plugin no longer removes preferences of another component with a similar name.
+
 ## [v1.6.0] — 2026-12-04
 
 - Only students are counted now: users enrolled with the capability core's completion reports

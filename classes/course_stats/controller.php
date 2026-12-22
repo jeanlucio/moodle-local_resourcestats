@@ -163,7 +163,7 @@ class controller {
      * Returns per-activity stat rows: cmid, modtype, totalviews, uniqueviews, lastviewtime,
      * _denominator and _engagementviewers (the engagement percentage's denominator and
      * numerator for that row) and _coursewide (whether the row covers every student of the
-     * course).
+     * course) and _groupids (the groups the row is restricted to, or null).
      *
      * Each activity's own effective group mode is checked independently
      * (group_visibility::get_activity_group_restriction()) rather than deciding once for
@@ -246,6 +246,7 @@ class controller {
                 $row->_denominator = count($allstudents);
                 $row->_engagementviewers = (int)$row->enrolledviewers;
                 $row->_coursewide = true;
+                $row->_groupids = null;
                 $rowsbycmid[$row->cmid] = $row;
             }
         }
@@ -272,6 +273,7 @@ class controller {
                     $row->_denominator = 0;
                     $row->_engagementviewers = 0;
                     $row->_coursewide = false;
+                    $row->_groupids = $groupids;
                     $rowsbycmid[$row->cmid] = $row;
                 }
                 continue;
@@ -297,6 +299,7 @@ class controller {
                 // gone, so the displayed unique count already is the students' one here.
                 $row->_engagementviewers = (int)$row->uniqueviews;
                 $row->_coursewide = false;
+                $row->_groupids = $groupids;
                 $rowsbycmid[$row->cmid] = $row;
             }
         }
@@ -461,6 +464,7 @@ class controller {
                 'uniqueviews'    => (int)$row->uniqueviews,
                 'engagementpct'  => $engagementpct,
                 '_engagementbase' => (int)$denominator,
+                '_groupids'      => $row->_groupids,
                 'lastviewtime'   => $row->lastviewtime ? userdate($row->lastviewtime) : '',
                 '_lastviewts'    => (int)($row->lastviewtime ?? 0),
                 'detailurl'      => $detailurl->out(false),

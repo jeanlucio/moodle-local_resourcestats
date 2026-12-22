@@ -1243,4 +1243,58 @@ final class controller_test extends advanced_testcase {
         // pass for the whole page.
         $this->assertLessThan(3, $querieswithmany - $querieswithfew);
     }
+
+    /**
+     * In a course without separate groups, an activity can still be in separate groups: another
+     * group's access to it must not lower the restricted teacher's "no activity" count.
+     */
+    public function test_no_access_alert_ignores_other_groups_views_on_a_restricted_activity(): void {
+        global $DB;
+
+        $generator = $this->getDataGenerator();
+        $course = $generator->create_course(['groupmode' => NOGROUPS]);
+        $page = $generator->create_module('page', ['course' => $course->id, 'groupmode' => SEPARATEGROUPS]);
+        $group1 = $generator->create_group(['courseid' => $course->id]);
+        $group2 = $generator->create_group(['courseid' => $course->id]);
+        $ingroup = $generator->create_and_enrol($course, 'student');
+        $outgroup = $generator->create_and_enrol($course, 'student');
+        $teacher = $generator->create_and_enrol($course, 'teacher');
+        $nogroupteacher = $generator->create_and_enrol($course, 'teacher');
+        groups_add_member($group1, $ingroup);
+        groups_add_member($group2, $outgroup);
+        groups_add_member($group1, $teacher);
+
+        $DB->insert_record('local_resourcestats_user_views', (object) [
+            'cmid' => $page->cmid, 'courseid' => $course->id, 'userid' => $outgroup->id, 'viewcount' => 1,
+            'firstviewtime' => time(), 'lastviewtime' => time(),
+        ]);
+
+        $context = \context_course::instance($course->id);
+        $expected = get_string('insight_zero_students_plural', 'local_resourcestats', 2);
+        foreach ([$teacher, $nogroupteacher] as $viewer) {
+            $this->setUser($viewer);
+            $alerts = (new controller($course, $context))->get_template_context()['alerts'];
+            $this->assertContains($expected, array_column($alerts, 'message'));
+        }
+
+        // A viewer of every group sees the access, leaving one student without any.
+        $this->setAdminUser();
+        $alerts = (new controller($course, $context))->get_template_context()['alerts'];
+        $this->assertContains(
+            get_string('insight_zero_students', 'local_resourcestats', 1),
+            array_column($alerts, 'message')
+        );
+
+        // An access by the teacher's own group student does count.
+        $DB->insert_record('local_resourcestats_user_views', (object) [
+            'cmid' => $page->cmid, 'courseid' => $course->id, 'userid' => $ingroup->id, 'viewcount' => 1,
+            'firstviewtime' => time(), 'lastviewtime' => time(),
+        ]);
+        $this->setUser($teacher);
+        $alerts = (new controller($course, $context))->get_template_context()['alerts'];
+        $this->assertContains(
+            get_string('insight_zero_students', 'local_resourcestats', 1),
+            array_column($alerts, 'message')
+        );
+    }
 }

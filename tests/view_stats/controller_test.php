@@ -569,6 +569,48 @@ final class controller_test extends advanced_testcase {
     }
 
     /**
+     * Group membership ends with the enrolment, so a former student's views cannot be attributed
+     * to any group: a restricted teacher, in a group or in none, gets no deleted row for them,
+     * while a viewer of every group still does.
+     */
+    public function test_group_restricted_teacher_never_sees_unenrolled_students_views(): void {
+        global $DB;
+
+        [$course, $cm, $context, $restrictedroleid] = $this->create_separategroups_scenario();
+        $generator = $this->getDataGenerator();
+
+        $group1 = $generator->create_group(['courseid' => $course->id]);
+        $group2 = $generator->create_group(['courseid' => $course->id]);
+        $former = $generator->create_and_enrol($course, 'student');
+        groups_add_member($group2, $former);
+        $this->insert_user_view_for($cm->id, $former->id, 7);
+
+        $instance = $DB->get_record('enrol', ['courseid' => $course->id, 'enrol' => 'manual'], '*', MUST_EXIST);
+        enrol_get_plugin('manual')->unenrol_user($instance, $former->id);
+
+        $ingroup = $generator->create_user();
+        $generator->enrol_user($ingroup->id, $course->id, $restrictedroleid);
+        groups_add_member($group1, $ingroup);
+        $nogroup = $generator->create_user();
+        $generator->enrol_user($nogroup->id, $course->id, $restrictedroleid);
+
+        foreach ([$ingroup, $nogroup] as $teacher) {
+            $this->setUser($teacher);
+            $ctx = (new controller($cm, $context))->get_template_context();
+
+            $this->assertFalse($ctx['hasdeletedrow']);
+            $this->assertEquals(0, $ctx['totalviews']);
+            $this->assertEquals(0, $ctx['uniqueviews']);
+        }
+
+        $this->setAdminUser();
+        $ctx = (new controller($cm, $context))->get_template_context();
+
+        $this->assertTrue($ctx['hasdeletedrow']);
+        $this->assertEquals(7, $ctx['totalviews']);
+    }
+
+    /**
      * A teacher holding moodle/site:accessallgroups must still see every student
      * regardless of separate groups mode; the fix must not restrict privileged staff.
      */

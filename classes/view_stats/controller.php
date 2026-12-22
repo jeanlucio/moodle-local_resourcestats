@@ -127,11 +127,12 @@ class controller {
      * defines them are listed, the same population observer.php records.
      *
      * View records for users no longer enrolled (e.g. soft-deleted accounts) are
-     * returned as orphan totals so the caller can include them in the deleted row.
-     * Students outside the caller's visible groups (separate groups mode without
-     * moodle/site:accessallgroups) are excluded entirely, not counted as orphans, and so
-     * are rows of users still enrolled without being students (a non-editing teacher's
-     * views recorded before the plugin counted students only).
+     * returned as orphan totals so the caller can include them in the deleted row, but only
+     * to a viewer who sees every group: group membership ends with the enrolment, so such a
+     * record cannot be attributed to any group. Students outside the caller's visible groups
+     * (separate groups mode without moodle/site:accessallgroups) are excluded entirely, not
+     * counted as orphans, and so are rows of users still enrolled without being students (a
+     * non-editing teacher's views recorded before the plugin counted students only).
      *
      * @return array Three-element array [$rows, $orphanviews, $orphancount]:
      *               $rows is the indexed array of active student rows; $orphanviews
@@ -144,26 +145,27 @@ class controller {
 
         $coursecontext = context_course::instance($this->cm->course);
 
-        // Null when the caller sees every group, otherwise their own group IDs (none at all for
-        // a caller in no group, who sees no student).
+        // Null when the caller sees every group, otherwise their own group IDs.
         $restriction = group_visibility::get_activity_group_restriction($this->cm, $this->context);
+        if ($restriction === []) {
+            // A caller in no group sees nobody.
+            return [[], 0, 0];
+        }
         $groupids = $restriction ?? 0;
 
-        $studentids = $restriction === []
-            ? []
-            : students::get_all($coursecontext, students::NAME_FIELDS, $groupids, 'u.lastname ASC, u.firstname ASC');
+        $studentids = students::get_all($coursecontext, students::NAME_FIELDS, $groupids, 'u.lastname ASC, u.firstname ASC');
 
-        // Only the rows that are shown are read: those of the visible students, and those of
-        // users no longer enrolled, which make up the deleted row. Another group's students and
-        // enrolled users who are not students stay in the database.
-        [$enrolledsql, $enrolledparams] = get_enrolled_sql($coursecontext);
-        $where = "uv.userid NOT IN ($enrolledsql)";
-        $params = ['cmid' => (int)$this->cm->id] + $enrolledparams;
-        if ($restriction !== []) {
-            [$studentsql, $studentparams] = students::get_sql($coursecontext, $groupids);
-            $where = "(uv.userid IN ($studentsql) OR $where)";
-            $params += $studentparams;
+        // Only the rows that are shown are read: those of the visible students and, for a viewer
+        // of every group, those of users no longer enrolled, which make up the deleted row.
+        // Another group's students and enrolled users who are not students stay in the database.
+        [$studentsql, $params] = students::get_sql($coursecontext, $groupids);
+        $where = "uv.userid IN ($studentsql)";
+        if ($restriction === null) {
+            [$enrolledsql, $enrolledparams] = get_enrolled_sql($coursecontext);
+            $where = "($where OR uv.userid NOT IN ($enrolledsql))";
+            $params += $enrolledparams;
         }
+        $params['cmid'] = (int)$this->cm->id;
         $viewrows = $DB->get_records_sql(
             "SELECT uv.id, uv.userid, uv.viewcount, uv.firstviewtime, uv.lastviewtime
                FROM {local_resourcestats_user_views} uv
@@ -178,7 +180,7 @@ class controller {
             if (isset($studentids[$vrow->userid])) {
                 $viewsbyuser[$vrow->userid] = $vrow;
             } else {
-                // Genuinely unenrolled/deleted, not merely outside the caller's visible groups.
+                // Unenrolled or deleted, read only for a viewer of every group.
                 $orphanviews += (int)$vrow->viewcount;
                 $orphancount++;
             }
@@ -227,12 +229,11 @@ class controller {
     /**
      * Returns the template context array for the stats page.
      *
-     * The GDPR-erased contribution accumulated in local_resourcestats_views
-     * (deletedviews/deletedcount) is course-wide by construction: once a student's row is
-     * erased it can no longer be attributed to any group. A caller restricted to specific
-     * groups therefore must not see it at all — only the still-genuinely-orphaned totals
-     * from build_student_rows() (unenrolled/soft-deleted accounts, which are never counted
-     * as belonging to any group in the first place) are shown in that case.
+     * The deleted row adds the GDPR-erased contribution accumulated in
+     * local_resourcestats_views (deletedviews/deletedcount) to the orphaned totals from
+     * build_student_rows() (unenrolled or soft-deleted accounts). Neither can be attributed
+     * to a group, so a caller restricted to specific groups sees no deleted row at all, as
+     * on the course statistics page and the course page badges.
      *
      * @return array Context array ready for render_from_template.
      * @throws \dml_exception
@@ -245,14 +246,9 @@ class controller {
 
         $restricted = group_visibility::get_activity_group_restriction($this->cm, $this->context) !== null;
 
-        if ($restricted) {
-            $gdprdeletedviews = $orphanviews;
-            $gdprdeletedcount = $orphancount;
-        } else {
-            $aggregate        = $DB->get_record('local_resourcestats_views', ['cmid' => $this->cm->id]);
-            $gdprdeletedviews = ($aggregate ? (int)$aggregate->deletedviews : 0) + $orphanviews;
-            $gdprdeletedcount = ($aggregate ? (int)$aggregate->deletedcount : 0) + $orphancount;
-        }
+        $aggregate        = $restricted ? false : $DB->get_record('local_resourcestats_views', ['cmid' => $this->cm->id]);
+        $gdprdeletedviews = ($aggregate ? (int)$aggregate->deletedviews : 0) + $orphanviews;
+        $gdprdeletedcount = ($aggregate ? (int)$aggregate->deletedcount : 0) + $orphancount;
 
         $totalviews  = $gdprdeletedviews;
         $uniquecount = $gdprdeletedcount;

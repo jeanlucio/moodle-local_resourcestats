@@ -63,7 +63,9 @@ class insights {
      *                                same set $totalstudents was counted from. Restricts
      *                                count_students_with_no_access() to that same universe,
      *                                so a group-restricted caller's alert never derives
-     *                                from another group's access data.
+     *                                from another group's access data. An activity row
+     *                                restricted to groups carries them in _groupids, which
+     *                                narrows this set further for that activity.
      */
     public function __construct(array $activities, int $totalstudents, array $visibleuserids) {
         $this->activities = $activities;
@@ -262,10 +264,12 @@ class insights {
     /**
      * Counts enrolled students who have not accessed any activity.
      *
-     * Uses the uniqueviews data already aggregated in the activities array,
-     * so no extra DB query is needed.
+     * An access only counts if the caller may see it on that activity: a course that is not in
+     * separate groups can hold an activity that is, and there another group's views must not
+     * lower the count. Activities sharing the same group restriction are read in one query.
      *
      * @return int
+     * @throws \coding_exception
      * @throws \dml_exception
      */
     private function count_students_with_no_access(): int {
@@ -275,14 +279,33 @@ class insights {
             return 0;
         }
 
-        $cmids = array_column($this->activities, 'cmid');
+        $scopes = [];
+        foreach ($this->activities as $activity) {
+            $groupids = $activity['_groupids'] ?? null;
+            // A caller in no group of a restricted activity sees none of its accesses.
+            if ($groupids === []) {
+                continue;
+            }
+            $key = $groupids === null ? 'all' : implode(',', $groupids);
+            $scopes[$key]['groupids'] = $groupids;
+            $scopes[$key]['cmids'][] = $activity['cmid'];
+        }
 
-        [$insql, $inparams] = $DB->get_in_or_equal($cmids, SQL_PARAMS_NAMED, 'cm');
-        [$userinsql, $userinparams] = $DB->get_in_or_equal($this->visibleuserids, SQL_PARAMS_NAMED, 'u');
-        $params = array_merge($inparams, $userinparams);
+        $userswithanaccess = [];
+        foreach ($scopes as $scope) {
+            [$insql, $inparams] = $DB->get_in_or_equal($scope['cmids'], SQL_PARAMS_NAMED, 'cm');
+            [$userinsql, $userparams] = $DB->get_in_or_equal($this->visibleuserids, SQL_PARAMS_NAMED, 'u');
+            $params = array_merge($inparams, $userparams);
+            $sql = "SELECT DISTINCT userid FROM {local_resourcestats_user_views} WHERE cmid $insql AND userid $userinsql";
 
-        $sql = "SELECT DISTINCT userid FROM {local_resourcestats_user_views} WHERE cmid $insql AND userid $userinsql";
-        $userswithanaccess = $DB->get_fieldset_sql($sql, $params);
+            if ($scope['groupids'] !== null) {
+                [$groupinsql, $groupparams] = $DB->get_in_or_equal($scope['groupids'], SQL_PARAMS_NAMED, 'g');
+                $sql .= " AND userid IN (SELECT gm.userid FROM {groups_members} gm WHERE gm.groupid $groupinsql)";
+                $params = array_merge($params, $groupparams);
+            }
+
+            $userswithanaccess += array_flip($DB->get_fieldset_sql($sql, $params));
+        }
 
         return max(0, $this->totalstudents - count($userswithanaccess));
     }

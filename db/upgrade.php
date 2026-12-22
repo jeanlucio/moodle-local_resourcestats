@@ -125,11 +125,18 @@ function local_resourcestats_upgrade_add_courseid(string $tablename): void {
         $dbman->add_field($table, $field);
     }
 
-    $DB->execute(
-        "UPDATE {{$tablename}}
-            SET courseid = (SELECT cm.course FROM {course_modules} cm WHERE cm.id = {{$tablename}}.cmid)
-          WHERE courseid IS NULL"
-    );
+    // One literal statement per table, so no table name is interpolated into the SQL.
+    $sql = match ($tablename) {
+        'local_resourcestats_user_views' => "UPDATE {local_resourcestats_user_views}
+               SET courseid = (SELECT cm.course FROM {course_modules} cm
+                                WHERE cm.id = {local_resourcestats_user_views}.cmid)
+             WHERE courseid IS NULL",
+        'local_resourcestats_views' => "UPDATE {local_resourcestats_views}
+               SET courseid = (SELECT cm.course FROM {course_modules} cm
+                                WHERE cm.id = {local_resourcestats_views}.cmid)
+             WHERE courseid IS NULL",
+    };
+    $DB->execute($sql);
     $DB->delete_records_select($tablename, 'courseid IS NULL');
 
     if (!$DB->get_columns($tablename, false)['courseid']->not_null) {

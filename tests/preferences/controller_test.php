@@ -150,4 +150,20 @@ final class controller_test extends advanced_testcase {
         );
         $this->assertSame($expected->out(false), $pageurl->out(false));
     }
+
+    /**
+     * A local return URL is kept; an absent, empty or external one leads to the Dashboard.
+     */
+    public function test_return_url_falls_back_to_dashboard(): void {
+        $dashboard = (new moodle_url('/my/'))->out(false);
+
+        $this->assertSame($dashboard, controller::get_requested_return_url()->out(false));
+        foreach (['', 'https://example.com/'] as $value) {
+            $_GET['returnurl'] = $value;
+            $this->assertSame($dashboard, controller::get_requested_return_url()->out(false));
+        }
+
+        $_GET['returnurl'] = '/course/view.php?id=2';
+        $this->assertSame($this->returnurl->out(false), controller::get_requested_return_url()->out(false));
+    }
 }

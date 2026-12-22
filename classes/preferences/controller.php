@@ -46,6 +46,19 @@ class controller {
     }
 
     /**
+     * Reads the returnurl request parameter, falling back to the Dashboard.
+     *
+     * optional_param() applies its default only to an absent parameter: an empty or external
+     * value is cleaned to an empty string, which would break the Cancel link and the redirect.
+     *
+     * @return moodle_url
+     * @throws \coding_exception
+     */
+    public static function get_requested_return_url(): moodle_url {
+        return new moodle_url(optional_param('returnurl', '', PARAM_LOCALURL) ?: '/my/');
+    }
+
+    /**
      * Processes a POST request: reads the badge checkboxes and saves preferences.
      */
     public function handle_post(): void {

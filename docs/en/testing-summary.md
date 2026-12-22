@@ -1,6 +1,6 @@
 # 🧪 Automated Tests
 
-Resource Stats ships with **202 PHPUnit test cases** and a **11-scenario Behat suite**, run on every CI push across the full matrix (Moodle 4.5 → 5.x, PostgreSQL & MariaDB).
+Resource Stats ships with **203 PHPUnit test cases** and a **11-scenario Behat suite**, run on every CI push across the full matrix (Moodle 4.5 → 5.x, PostgreSQL & MariaDB).
 
 ### PHPUnit — Unit & Integration Tests
 
@@ -19,11 +19,11 @@ Resource Stats ships with **202 PHPUnit test cases** and a **11-scenario Behat s
 | `tests/local/text_test.php` | 6 |
 | `tests/local/row_sorter_test.php` | 3 |
 | `tests/observer_test.php` | 22 |
-| `tests/preferences/controller_test.php` | 4 |
+| `tests/preferences/controller_test.php` | 5 |
 | `tests/privacy/provider_test.php` | 19 |
 | `tests/uninstall_test.php` | 2 |
 | `tests/view_stats/controller_test.php` | 27 |
-| **Total** | **202** |
+| **Total** | **203** |
 
 ```bash
 vendor/bin/phpunit --testsuite local_resourcestats

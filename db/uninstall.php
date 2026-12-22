@@ -40,7 +40,7 @@ function xmldb_local_resourcestats_uninstall(): bool {
     $DB->delete_records_select(
         'user_preferences',
         $DB->sql_like('name', ':prefix'),
-        ['prefix' => 'local_resourcestats_%']
+        ['prefix' => $DB->sql_like_escape('local_resourcestats_') . '%']
     );
 
     return true;

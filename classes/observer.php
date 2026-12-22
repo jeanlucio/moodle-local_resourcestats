@@ -45,8 +45,6 @@ class observer {
      * @throws \dml_exception
      */
     public static function module_viewed(\core\event\base $event): void {
-        global $DB;
-
         $cmid = $event->contextinstanceid;
         $userid = $event->userid;
         $courseid = $event->courseid;

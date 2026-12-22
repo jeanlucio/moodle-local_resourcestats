@@ -61,6 +61,8 @@ final class uninstall_test extends \advanced_testcase {
         set_user_preference('local_resourcestats_show_total', 1, $user);
         set_user_preference('local_plugwatch_frequency', 'daily', $user);
         set_user_preference('unrelated_pref', 'keep', $user);
+        // An unescaped "_" in the LIKE pattern would also match this other component.
+        set_user_preference('local_resourcestats2_option', 'keep', $user);
 
         $result = xmldb_local_resourcestats_uninstall();
 
@@ -76,6 +78,10 @@ final class uninstall_test extends \advanced_testcase {
         $this->assertTrue($DB->record_exists('user_preferences', [
             'userid' => $user->id,
             'name' => 'unrelated_pref',
+        ]));
+        $this->assertTrue($DB->record_exists('user_preferences', [
+            'userid' => $user->id,
+            'name' => 'local_resourcestats2_option',
         ]));
     }
 

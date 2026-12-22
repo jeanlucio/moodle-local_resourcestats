@@ -26,7 +26,7 @@ require(__DIR__ . '/../../config.php');
 
 use local_resourcestats\preferences\controller;
 
-$returnurl = new moodle_url(optional_param('returnurl', '/my', PARAM_LOCALURL));
+$returnurl = controller::get_requested_return_url();
 
 require_login();
 

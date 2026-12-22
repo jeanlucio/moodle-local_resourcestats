@@ -25,7 +25,7 @@ how many students completed and passed it, all without requiring any third-party
 tool.
 
 📚 **[Full documentation](https://jeanlucio.github.io/moodle-local_resourcestats/)** — features,
-screenshots, group-visibility behavior, the full test suite (202 PHPUnit cases + an 11-scenario
+screenshots, group-visibility behavior, the full test suite (203 PHPUnit cases + an 11-scenario
 Behat suite) with coverage, and security details.
 
 ### 📦 Requirements
@@ -75,7 +75,7 @@ nenhuma ferramenta externa de analytics.
 
 📚 **[Documentação completa](https://jeanlucio.github.io/moodle-local_resourcestats/pt.html)**
 — funcionalidades, capturas de tela, comportamento de visibilidade por grupo, a suíte
-completa de testes (202 casos PHPUnit + suíte Behat com 11 cenários) com cobertura, e detalhes
+completa de testes (203 casos PHPUnit + suíte Behat com 11 cenários) com cobertura, e detalhes
 de segurança.
 
 ### 📦 Requisitos

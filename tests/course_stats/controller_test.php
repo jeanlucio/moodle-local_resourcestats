@@ -50,6 +50,9 @@ final class controller_test extends advanced_testcase {
         $gen = $this->getDataGenerator();
         $this->course = $gen->create_course();
         $this->context = context_course::instance($this->course->id);
+        // The page requires a logged-in user, and activities are listed only if that user can
+        // open them. Tests about a specific role set their own user.
+        $this->setAdminUser();
     }
 
     /**

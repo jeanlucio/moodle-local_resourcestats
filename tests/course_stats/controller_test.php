@@ -1297,4 +1297,59 @@ final class controller_test extends advanced_testcase {
             array_column($alerts, 'message')
         );
     }
+
+    /**
+     * An activity waiting to be deleted is listed nowhere, and a hidden one only for a viewer
+     * who may see hidden activities.
+     */
+    public function test_activities_the_viewer_cannot_open_are_left_out(): void {
+        global $DB;
+
+        $generator = $this->getDataGenerator();
+        $course = $generator->create_course();
+        $shown = $generator->create_module('page', ['course' => $course->id]);
+        $hidden = $generator->create_module('page', ['course' => $course->id, 'visible' => 0]);
+        $deleting = $generator->create_module('page', ['course' => $course->id]);
+        $DB->set_field('course_modules', 'deletioninprogress', 1, ['id' => $deleting->cmid]);
+        rebuild_course_cache($course->id, true);
+        $context = \context_course::instance($course->id);
+
+        $generator->create_and_enrol($course, 'student');
+        $teacher = $generator->create_and_enrol($course, 'editingteacher');
+        $roleid = $generator->create_role(['shortname' => 'statsonly']);
+        $generator->create_role_capability($roleid, ['local/resourcestats:view' => 'allow'], \context_system::instance());
+        $viewer = $generator->create_user();
+        $generator->enrol_user($viewer->id, $course->id, $roleid);
+
+        $expected = [
+            [$teacher, [(int)$shown->cmid, (int)$hidden->cmid]],
+            [$viewer, [(int)$shown->cmid]],
+        ];
+        foreach ($expected as [$user, $cmids]) {
+            $this->setUser($user);
+            $controller = new controller($course, $context);
+            $this->assertEqualsCanonicalizing($cmids, array_column($controller->get_template_context()['activities'], 'cmid'));
+            [, , $rows] = $controller->get_rows_for_export();
+            // One enrolled student, so one export row per listed activity.
+            $this->assertCount(count($cmids), iterator_to_array($rows, false));
+        }
+    }
+
+    /**
+     * A course with nothing to export offers no export button, instead of one with an empty link.
+     */
+    public function test_page_without_activities_has_no_export_buttons(): void {
+        global $OUTPUT, $PAGE;
+
+        $course = $this->getDataGenerator()->create_course();
+        $context = \context_course::instance($course->id);
+        $this->setAdminUser();
+        $PAGE->set_context($context);
+
+        $data = (new controller($course, $context))->get_template_context();
+        $html = $OUTPUT->render_from_template('local_resourcestats/course_stats_page', $data);
+
+        $this->assertStringNotContainsString('href=""', $html);
+        $this->assertStringNotContainsString(get_string('export_csv', 'local_resourcestats'), $html);
+    }
 }

@@ -317,6 +317,10 @@ class controller {
     /**
      * Returns the list of trackable course module IDs (excludes labels, subsections).
      *
+     * Activities the caller cannot open are left out too: hidden or restricted ones without the
+     * capability to see them, and those waiting to be deleted (recycle bin), which core marks
+     * as not visible to anyone.
+     *
      * @return int[]
      */
     private function get_trackable_cmids(): array {
@@ -324,7 +328,7 @@ class controller {
         $excluded = ['label', 'subsection'];
         $cmids    = [];
         foreach ($modinfo->get_cms() as $cm) {
-            if (!in_array($cm->modname, $excluded, true)) {
+            if ($cm->uservisible && !in_array($cm->modname, $excluded, true)) {
                 $cmids[] = (int)$cm->id;
             }
         }

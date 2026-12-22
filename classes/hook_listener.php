@@ -175,8 +175,9 @@ class hook_listener {
         $excludedcmids = [];
         $inlinemodules = ['label', 'subsection'];
         foreach ($modinfo->get_cms() as $cm) {
-            // Labels and subsections never fire course_module_viewed.
-            if (in_array($cm->modname, $inlinemodules, true)) {
+            // Labels and subsections never fire course_module_viewed. An activity the caller cannot
+            // open (hidden, restricted or being deleted) gets no badge either.
+            if (!$cm->uservisible || in_array($cm->modname, $inlinemodules, true)) {
                 $excludedcmids[] = (int)$cm->id;
             } else {
                 $cmids[] = (int)$cm->id;
@@ -241,7 +242,7 @@ class hook_listener {
                        u.firstnamephonetic, u.lastnamephonetic,
                        u.middlename, u.alternatename
                   FROM {local_resourcestats_views} v
-             LEFT JOIN {user} u ON u.id = v.lastuserid
+             LEFT JOIN {user} u ON u.id = v.lastuserid AND u.deleted = 0
                  WHERE v.cmid $insql";
 
         $rows = $DB->get_records_sql($sql, $inparams);

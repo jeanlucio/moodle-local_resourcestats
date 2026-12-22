@@ -115,16 +115,18 @@
                     <i class="fa fa-sliders" aria-hidden="true"></i>
                     <span class="d-none d-md-inline ms-1">{{#str}} configure_display, local_resourcestats {{/str}}</span>
                 </a>
-                <a href="{{exporturlcsv}}" class="btn btn-sm btn-outline-light shadow-sm me-2"
-                   title="{{#str}} export_csv, local_resourcestats {{/str}}">
-                    <i class="fa fa-download" aria-hidden="true"></i>
-                    <span class="d-none d-md-inline ms-1">{{#str}} export_csv, local_resourcestats {{/str}}</span>
-                </a>
-                <a href="{{exporturlexcel}}" class="btn btn-sm btn-outline-light shadow-sm"
-                   title="{{#str}} export_excel, local_resourcestats {{/str}}">
-                    <i class="fa fa-file-excel-o" aria-hidden="true"></i>
-                    <span class="d-none d-md-inline ms-1">{{#str}} export_excel, local_resourcestats {{/str}}</span>
-                </a>
+                {{#hasactivities}}
+                    <a href="{{exporturlcsv}}" class="btn btn-sm btn-outline-light shadow-sm me-2"
+                       title="{{#str}} export_csv, local_resourcestats {{/str}}">
+                        <i class="fa fa-download" aria-hidden="true"></i>
+                        <span class="d-none d-md-inline ms-1">{{#str}} export_csv, local_resourcestats {{/str}}</span>
+                    </a>
+                    <a href="{{exporturlexcel}}" class="btn btn-sm btn-outline-light shadow-sm"
+                       title="{{#str}} export_excel, local_resourcestats {{/str}}">
+                        <i class="fa fa-file-excel-o" aria-hidden="true"></i>
+                        <span class="d-none d-md-inline ms-1">{{#str}} export_excel, local_resourcestats {{/str}}</span>
+                    </a>
+                {{/hasactivities}}
             </div>
         </div>
         <div class="card-body p-0">

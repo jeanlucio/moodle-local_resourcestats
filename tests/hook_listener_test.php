@@ -618,4 +618,47 @@ final class hook_listener_test extends advanced_testcase {
         $this->assertTrue($this->stat_for((int)$graded->cmid)['haspass']);
         $this->assertFalse($this->stat_for((int)$ungraded->cmid)['haspass']);
     }
+
+    /**
+     * Activities the viewer cannot open get no statistics and are passed to the JS as excluded,
+     * so no empty badge is drawn on them.
+     */
+    public function test_activities_the_viewer_cannot_open_get_no_badge(): void {
+        global $DB;
+
+        $generator = $this->getDataGenerator();
+        $course = $generator->create_course();
+        $shown = $generator->create_module('page', ['course' => $course->id]);
+        $deleting = $generator->create_module('page', ['course' => $course->id]);
+        $student = $generator->create_and_enrol($course, 'student');
+        $teacher = $generator->create_and_enrol($course, 'editingteacher');
+        $this->insert_user_view($shown->cmid, $student->id, 1, time());
+        $this->insert_user_view($deleting->cmid, $student->id, 1, time());
+        $DB->set_field('course_modules', 'deletioninprogress', 1, ['id' => $deleting->cmid]);
+        rebuild_course_cache($course->id, true);
+
+        $this->get_badge_js(get_course($course->id), $teacher);
+
+        $this->assertNotNull($this->stat_for($shown->cmid));
+        $this->assertNull($this->stat_for($deleting->cmid));
+        $this->assertContains((int)$deleting->cmid, $this->lastpayload['excluded']);
+    }
+
+    /**
+     * A deleted account keeps its name in the user table; the badge must not show it.
+     */
+    public function test_deleted_user_is_not_named_as_last_viewer(): void {
+        $generator = $this->getDataGenerator();
+        $course = $generator->create_course();
+        $page = $generator->create_module('page', ['course' => $course->id]);
+        $student = $generator->create_and_enrol($course, 'student');
+        $teacher = $generator->create_and_enrol($course, 'editingteacher');
+        $this->insert_user_view($page->cmid, $student->id, 3, time());
+        delete_user($student);
+
+        $this->get_badge_js($course, $teacher);
+
+        $this->assertSame('', $this->stat_for($page->cmid)['lastusername']);
+        $this->assertSame(3, $this->stat_for($page->cmid)['totalviews']);
+    }
 }

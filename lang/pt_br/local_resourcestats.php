@@ -47,7 +47,6 @@ $string['completion_state_inactive'] = 'Matrícula inativa';
 $string['completion_state_passed'] = 'Aprovado';
 $string['configure_display'] = 'Configurar exibição';
 $string['course_statistics'] = 'Estatísticas do curso';
-$string['default'] = 'Padrão';
 $string['deleted_students'] = '{$a} estudante(s) excluído(s)';
 $string['engagement_note'] = 'Engajamento (%): percentual de estudantes inscritos que acessaram a atividade ao menos uma vez.';
 $string['export_csv'] = 'Exportar CSV';

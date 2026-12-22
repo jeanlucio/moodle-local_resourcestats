@@ -34,13 +34,6 @@
     color: rgba(0, 0, 0, 0.6);
 }
 
-
-.badge.local-resourcestats-default-badge {
-    background-color: #6c757d;
-    color: #fff;
-    font-weight: normal;
-}
-
 /* Same visual style as .local-resourcestats-badge, kept as its own class since this pill
    is clickable (links to an activity's detail page) and lives in the insights panel rather
    than the course-view badge row. */

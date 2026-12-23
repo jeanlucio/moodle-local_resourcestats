@@ -28,6 +28,8 @@ tool.
 screenshots, group-visibility behavior, the full test suite (203 PHPUnit cases + an 11-scenario
 Behat suite) with coverage, and security details.
 
+🎬 **[Video walkthrough (YouTube)](https://youtu.be/DAPCoUyjXuU)** — quick 3-minute overview of the plugin ([also in Portuguese](https://youtu.be/TGL3QdsLiaY)).
+
 ### 📦 Requirements
 
 | Component | Version |
@@ -77,6 +79,8 @@ nenhuma ferramenta externa de analytics.
 — funcionalidades, capturas de tela, comportamento de visibilidade por grupo, a suíte
 completa de testes (203 casos PHPUnit + suíte Behat com 11 cenários) com cobertura, e detalhes
 de segurança.
+
+🎬 **[Vídeo demonstrativo (YouTube)](https://youtu.be/TGL3QdsLiaY)** — visão geral de 3 minutos do plugin ([também em inglês](https://youtu.be/DAPCoUyjXuU)).
 
 ### 📦 Requisitos
 
